@@ -1,6 +1,7 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, totalStake, placeBet, BET_COST, unpaidBet, slotMultiplier,
   clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro18';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
+import { animateCollection } from './collection.js?v=retro20';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -10,6 +11,8 @@ let state = initialState();
 let guessPreviewBonus = null;
 let guessPreviewMultiplier = null;
 let reminderDuringGuess = false;
+let collectionPreview = null;
+let collectionController = null;
 let activeIndex = -1;
 let animating = false;
 let actionBusy = false;
@@ -112,6 +115,13 @@ function syncWinReminder() {
   }
 }
 function stopRun() { audio.get('Run')?.pause(); }
+function syncCollectionSound() {
+  if (!collectionPreview) return;
+  const sound = audio.get('uDo');
+  if (!state.sound || document.hidden) {
+    if (sound) { sound.pause(); sound.currentTime = 0; }
+  } else if (!sound || sound.paused) playSound('uDo', true);
+}
 
 function boardPosition(index) {
   if (index < 7) return [1, index + 1];
@@ -190,8 +200,8 @@ function highlight(index, winner = false) {
   activeIndex = index;
 }
 function render() {
-  digits($('credits'), state.credits, 7, '目前積分 ');
-  digits($('bonus'), guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
+  digits($('credits'), collectionPreview?.credits ?? state.credits, 7, '目前積分 ');
+  digits($('bonus'), collectionPreview?.bonus ?? guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
   digits($('draw-number'), guessPreviewMultiplier ?? guessMultiplier(state), 1, '本局獎分倍率 ');
   $('total-bet').textContent = totalStake(state);
   $('sound').setAttribute('aria-pressed', String(state.sound));
@@ -209,8 +219,9 @@ function render() {
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
   const canAffordBet = totalBet(state) > 0 && unpaidBet(state) <= state.credits;
   $('spin').disabled = !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
-  $('spin').classList.toggle('collect', !!state.bonus);
-  $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
+  $('spin').classList.toggle('collect', !!state.bonus || !!collectionPreview);
+  $('spin').setAttribute('aria-label', collectionPreview ? 'Score 收分中' : state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
+  $('machine').classList.toggle('is-collecting', !!collectionPreview);
   $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating;
   $('guess-count').textContent = `已猜 ${state.bonus ? state.guesses : 0} 次 · 可繼續挑戰`;
   $('guess-small').disabled = $('guess-big').disabled = !state.bonus || actionBusy || animating;
@@ -232,6 +243,7 @@ function render() {
     li.append(round, label, win); list.append(li);
   }
   syncWinReminder();
+  syncCollectionSound();
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
 }
@@ -296,8 +308,34 @@ $('spin').addEventListener('click', async () => {
   if (actionBusy || animating || state.pending) return;
   await act(async () => {
     if (state.bonus) {
-      const { amount } = await change(collect);
-      stopSounds(); playSound('Bingo2'); highlight(activeIndex);
+      let amount;
+      collectionController = new AbortController();
+      try {
+        ({ amount } = await change(s => {
+          const credits = s.credits;
+          const result = collect(s);
+          collectionPreview = { bonus: result.amount, credits };
+          return result;
+        }));
+        highlight(activeIndex);
+        center('獎分入帳中', 'Bonus 每減 1 分，Credits 加 1 分');
+        message('收分中…');
+        if (!document.hidden && !reducedMotion.matches) {
+          await animateCollection({ amount, credits: collectionPreview.credits,
+            signal: collectionController.signal,
+            onStep: values => {
+              collectionPreview = values;
+              digits($('bonus'), values.bonus, 6, '本次獎分 ');
+              digits($('credits'), values.credits, 7, '目前積分 ');
+            } });
+        }
+      } finally {
+        collectionPreview = null;
+        collectionController = null;
+        const sound = audio.get('uDo');
+        if (sound) { sound.pause(); sound.currentTime = 0; sound.loop = false; }
+        render();
+      }
       showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
       message(`已收下 ${format(amount)} 分！本局押注已清空，請重新押注。`, 'success');
@@ -363,25 +401,26 @@ document.addEventListener('keydown', event => {
 document.addEventListener('visibilitychange', () => {
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
-  if (document.hidden) stopSounds({ keepRun: !!state.pending });
+  if (document.hidden) { collectionController?.abort(); stopSounds({ keepRun: !!state.pending }); }
   else { render(); if (state.pending && !animating && !actionBusy) animatePending(); }
 });
 window.addEventListener('storage', event => {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
+  collectionController?.abort();
   state = readState();
   if (!state.sound) stopSounds({ keepRun: !!state.pending });
   render();
   if (state.pending && !animating && !suppressStorageAnimation) animatePending();
   if (!state.pending && !animating) message('已同步另一個分頁的遊戲進度。');
 });
-window.addEventListener('pagehide', () => { stopSounds(); suppressStorageAnimation = true; });
+window.addEventListener('pagehide', () => { collectionController?.abort(); stopSounds(); suppressStorageAnimation = true; });
 window.addEventListener('pageshow', event => {
   suppressStorageAnimation = false;
   if (event.persisted) { state = readState(); render(); if (state.pending) animatePending(); }
 });
 
 getSound('Run');
-[...betNotes, 'Ding4', 'Ding2', 'Bingo2'].forEach(getSound);
+[...betNotes, 'Ding4', 'Ding2'].forEach(getSound);
 state = readState();
 updateRescue(state);
 saveState();
