@@ -1,5 +1,5 @@
-import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro4';
+import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet, slotMultiplier,
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro5';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro4';
 
 const $ = id => document.getElementById(id);
@@ -122,7 +122,7 @@ const cells = BOARD.map((cell, i) => {
     el.setAttribute('aria-label', '免費再轉一次');
   } else {
     const symbol = SYMBOLS.find(s => s.id === cell.id);
-    const multiplier = cell.small ? 2 : symbol.multiplier;
+    const multiplier = slotMultiplier(cell);
     el.setAttribute('aria-label', `${cell.small ? '小' : ''}${symbol.name}，${multiplier} 倍`);
   }
   $('board').append(el);
@@ -165,7 +165,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   el.querySelector('.bet-add').addEventListener('click', () => act(() => change(s => setBet(s, i, subtract ? -Math.min(chip, s.bets[i]) : chip))));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>×${symbol.multiplier}</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>大 ×${symbol.multiplier}</strong><strong>小 ×${symbol.smallMultiplier}</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });

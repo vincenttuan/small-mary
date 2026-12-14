@@ -1,23 +1,28 @@
 export const SYMBOLS = Object.freeze([
-  { id: 'bar', name: 'BAR', file: 'Bar', multiplier: 100 },
-  { id: 'seven', name: '77', file: 'LuckySeven', multiplier: 40 },
-  { id: 'star', name: '星星', file: 'Star', multiplier: 30 },
-  { id: 'watermelon', name: '西瓜', file: 'Watermelon', multiplier: 20 },
-  { id: 'bell', name: '鈴鐺', file: 'Bell', multiplier: 20 },
-  { id: 'mango', name: '芒果', file: 'Mango', multiplier: 15 },
-  { id: 'orange', name: '橘子', file: 'Orange', multiplier: 10 },
-  { id: 'apple', name: '蘋果', file: 'Apple', multiplier: 5 },
+  { id: 'bar', name: 'BAR', file: 'Bar', multiplier: 100, smallMultiplier: 50 },
+  { id: 'seven', name: '77', file: 'LuckySeven', multiplier: 40, smallMultiplier: 20 },
+  { id: 'star', name: '星星', file: 'Star', multiplier: 30, smallMultiplier: 15 },
+  { id: 'watermelon', name: '西瓜', file: 'Watermelon', multiplier: 20, smallMultiplier: 10 },
+  { id: 'bell', name: '鈴鐺', file: 'Bell', multiplier: 20, smallMultiplier: 10 },
+  { id: 'mango', name: '芒果', file: 'Mango', multiplier: 15, smallMultiplier: 5 },
+  { id: 'orange', name: '橘子', file: 'Orange', multiplier: 10, smallMultiplier: 5 },
+  { id: 'apple', name: '蘋果', file: 'Apple', multiplier: 5, smallMultiplier: 2 },
 ]);
 // Clockwise from the upper-left corner, following the supplied reference board.
 const slot = (id, small = false) => ({ id, small });
 export const BOARD = Object.freeze([
-  slot('bell'), slot('bell', true), slot('apple'), slot('bar'),
+  slot('bell'), slot('bell', true), slot('apple', true), slot('bar'),
   slot('bar', true), slot('mango'), slot('watermelon', true),
-  slot('watermelon'), slot('apple'), slot('again'), slot('apple'), slot('bell'),
-  slot('orange'), slot('orange', true), slot('apple'), slot('seven'),
+  slot('watermelon'), slot('apple', true), slot('again'), slot('apple'), slot('bell'),
+  slot('orange'), slot('orange', true), slot('apple', true), slot('seven'),
   slot('seven', true), slot('mango'), slot('mango', true),
   slot('star'), slot('star', true), slot('again'), slot('apple'), slot('orange'),
 ]);
+export function slotMultiplier(cell) {
+  if (cell.id === 'again') return 0;
+  const symbol = SYMBOLS.find(s => s.id === cell.id);
+  return cell.small ? symbol.smallMultiplier : symbol.multiplier;
+}
 export const STORAGE_KEY = 'small-mary:v1';
 const blankBets = () => Array(8).fill(0);
 const integer = (n, max = 1e12) => Number.isSafeInteger(n) && n >= 0 && n <= max;
@@ -95,7 +100,7 @@ export function settleSpin(s, expectedId, expectedStep, rng = randomInt) {
   }
   const symbolIndex = SYMBOLS.findIndex(x => x.id === cell.id);
   const symbol = SYMBOLS[symbolIndex];
-  const multiplier = cell.small ? 2 : symbol.multiplier;
+  const multiplier = slotMultiplier(cell);
   const win = p.bets[symbolIndex] * multiplier;
   const label = `${cell.small ? '小' : ''}${symbol.name} ×${multiplier}`;
   s.bonus = win; s.pending = null; s.bets = blankBets();

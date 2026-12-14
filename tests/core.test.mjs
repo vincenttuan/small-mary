@@ -31,10 +31,32 @@ test('every board symbol pays only the matching bet and correct multiplier', () 
     const s = initialState(); s.bets.fill(1);
     startSpin(s, () => index, 'payout');
     const result = settleSpin(s, 'payout', 0);
-    const expected = cell.small ? 2 : SYMBOLS.find(x => x.id === cell.id).multiplier;
+    const smallPayouts = { bar: 50, seven: 20, star: 15, watermelon: 10, bell: 10, mango: 5, orange: 5, apple: 2 };
+    const expected = cell.small ? smallPayouts[cell.id] : SYMBOLS.find(x => x.id === cell.id).multiplier;
     assert.equal(result.win, expected); assert.equal(s.credits, 992);
     collect(s); assert.equal(s.credits, 992 + expected);
   }
+});
+test('all three small apples match the artwork and pay 2x, large apples pay 5x', () => {
+  const applePositions = BOARD.map((cell, index) => ({ ...cell, index })).filter(cell => cell.id === 'apple');
+  assert.deepEqual(applePositions.filter(cell => cell.small).map(cell => cell.index), [2, 8, 14]);
+  assert.deepEqual(applePositions.filter(cell => !cell.small).map(cell => cell.index), [10, 22]);
+  for (const cell of applePositions) {
+    const s = initialState(); s.bets[7] = 10;
+    startSpin(s, () => cell.index, 'apple-test');
+    const result = settleSpin(s, 'apple-test', 0);
+    assert.equal(result.win, cell.small ? 20 : 50);
+    assert.equal(result.label, cell.small ? '小蘋果 ×2' : '蘋果 ×5');
+  }
+});
+test('small BAR pays 50x and free spins preserve stakes until tiered settlement', () => {
+  const s = spinning(9, 10);
+  settleSpin(s, 'round-1', 0, () => 4);
+  assert.equal(s.credits, 990); assert.equal(totalBet(s), 10);
+  const result = settleSpin(s, 'round-1', 1);
+  assert.equal(result.win, 500); assert.equal(result.label, '小BAR ×50');
+  assert.equal(totalBet(s), 0);
+  collect(s); assert.equal(s.credits, 1490);
 });
 test('collect is idempotent by rejecting a second collection', () => {
   const s = wonState(); assert.equal(s.bonus, 1000); assert.equal(s.credits, 990);
