@@ -44,14 +44,26 @@ test('collect is idempotent by rejecting a second collection', () => {
 test('unselected target has no payout and can start another round', () => {
   const s = spinning(0); const result = settleSpin(s, 'round-1', 0);
   assert.equal(result.kind, 'miss'); assert.equal(s.bonus, 0);
+  assert.equal(totalBet(s), 0); repeatBets(s);
   startSpin(s, () => 0, 'next'); assert.equal(s.credits, 980);
+});
+test('all eight stakes reset after a round while previous stakes remain available', () => {
+  const s = initialState(); s.bets = [1, 2, 3, 4, 5, 6, 7, 8];
+  startSpin(s, () => 3, 'clear-round'); settleSpin(s, 'clear-round', 0);
+  assert.deepEqual(s.bets, Array(8).fill(0));
+  assert.deepEqual(s.previousBets, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(s.bonus, 100); collect(s);
+  assert.throws(() => startSpin(s));
+  repeatBets(s); assert.equal(totalBet(s), 36);
 });
 test('free-spin chains preserve stakes and do not charge again', () => {
   const s = spinning(9); const first = settleSpin(s, 'round-1', 0, () => 21);
   assert.equal(first.kind, 'again'); assert.equal(s.credits, 990); assert.equal(s.pending.step, 1);
+  assert.equal(totalBet(s), 10);
   assert.equal(settleSpin(s, 'round-1', 0).kind, 'stale');
   settleSpin(s, 'round-1', 1, () => 3); assert.equal(s.credits, 990);
   settleSpin(s, 'round-1', 2); assert.equal(s.bonus, 1000); assert.equal(s.round, 1);
+  assert.equal(totalBet(s), 0);
   assert.equal(s.history.length, 1);
 });
 test('reload restores the original drawn result and prevents duplicate settlement', () => {
@@ -77,6 +89,7 @@ test('central guess number and winning side survive reload and clear on collecti
   assert.deepEqual(s.lastGuess, { number: 6, choice: 'big', won: true });
   assert.equal(s.bonus, 2000);
   collect(s); assert.equal(s.lastGuess, null);
+  repeatBets(s);
   startSpin(s, () => 3, 'next'); assert.equal(s.lastGuess, null);
 });
 test('legacy saves retain credits and bonus when no guess display was stored', () => {
@@ -113,7 +126,7 @@ test('malformed saves are rejected without evaluating their content', () => {
 });
 test('history is bounded and random selection stays inside requested ranges', () => {
   const s = initialState(); s.bets[0] = 1;
-  for (let i = 0; i < 20; i++) { startSpin(s, () => 0, String(i)); settleSpin(s, String(i), 0); }
+  for (let i = 0; i < 20; i++) { if (i) repeatBets(s); startSpin(s, () => 0, String(i)); settleSpin(s, String(i), 0); }
   assert.equal(s.history.length, 12); assert.equal(s.history[0].round, 20);
   for (let i = 0; i < 100; i++) { const n = randomInt(24); assert.ok(n >= 0 && n < 24); }
 });

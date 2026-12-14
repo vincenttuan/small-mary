@@ -98,7 +98,7 @@ export function settleSpin(s, expectedId, expectedStep, rng = randomInt) {
   const multiplier = cell.small ? 2 : symbol.multiplier;
   const win = p.bets[symbolIndex] * multiplier;
   const label = `${cell.small ? '小' : ''}${symbol.name} ×${multiplier}`;
-  s.bonus = win; s.pending = null;
+  s.bonus = win; s.pending = null; s.bets = blankBets();
   s.history.unshift({ round: s.round, label, win, bet: p.bets.reduce((a, b) => a + b, 0) });
   s.history = s.history.slice(0, 12);
   return { state: s, kind: win ? 'win' : 'miss', win, label };

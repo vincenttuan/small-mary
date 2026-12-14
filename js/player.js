@@ -1,5 +1,6 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro2';
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro4';
+import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro4';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -9,6 +10,7 @@ let state = initialState();
 let chip = 1;
 let subtract = false;
 let guessPreviewBonus = null;
+let reminderDuringGuess = false;
 let activeIndex = -1;
 let animating = false;
 let actionBusy = false;
@@ -60,15 +62,23 @@ async function change(operation) {
 }
 
 const audio = new Map();
+function getSound(name) {
+  let sound = audio.get(name);
+  if (!sound) {
+    sound = new Audio(`./assets/sounds/${name}.mp3`);
+    sound.preload = 'auto';
+    sound.hidden = true;
+    sound.dataset.sound = name;
+    sound.setAttribute('aria-hidden', 'true');
+    document.body.append(sound);
+    audio.set(name, sound);
+  }
+  return sound;
+}
 function playSound(name, loop = false) {
   if (!state.sound || document.hidden) return;
   try {
-    let sound = audio.get(name);
-    if (!sound) {
-      sound = new Audio(`./assets/sounds/${name}.mp3`);
-      sound.preload = 'auto';
-      audio.set(name, sound);
-    }
+    const sound = getSound(name);
     sound.loop = loop;
     sound.volume = name === 'Run' ? .22 : .45;
     sound.currentTime = 0;
@@ -76,10 +86,23 @@ function playSound(name, loop = false) {
     if (promise) promise.catch(() => {});
   } catch { /* A browser audio restriction must never interrupt a round. */ }
 }
-function stopSounds() {
-  for (const sound of audio.values()) { sound.pause(); sound.currentTime = 0; }
+function stopSounds({ keepRun = false } = {}) {
+  for (const [name, sound] of audio) {
+    if (keepRun && name === 'Run') continue;
+    sound.pause(); sound.currentTime = 0;
+  }
 }
-function stopRun() { const sound = audio.get('Run'); if (sound) { sound.pause(); sound.currentTime = 0; } }
+function syncWinReminder() {
+  const awaitingGuess = state.bonus > 0 && state.guesses === 0 && !state.pending;
+  const shouldPlay = state.sound && !document.hidden && (awaitingGuess || reminderDuringGuess);
+  const sound = audio.get('Bingo2B');
+  if (!shouldPlay) {
+    if (sound) { sound.pause(); sound.currentTime = 0; }
+  } else if (!sound || sound.paused) {
+    playSound('Bingo2B', true);
+  }
+}
+function stopRun() { audio.get('Run')?.pause(); }
 
 function boardPosition(index) {
   if (index < 7) return [1, index + 1];
@@ -200,6 +223,9 @@ function render() {
     const win = document.createElement('span'); win.className = `history-win${item.win ? '' : ' zero'}`; win.textContent = item.win ? `+${format(item.win)}` : '未中獎';
     li.append(round, label, win); list.append(li);
   }
+  syncWinReminder();
+  const run = audio.get('Run');
+  if (run) run.muted = !state.sound || document.hidden;
 }
 
 async function act(action, click = true) {
@@ -224,23 +250,19 @@ $('clear').addEventListener('click', () => act(async () => { await change(clearB
 $('repeat').addEventListener('click', () => act(async () => { await change(repeatBets); message('已放好上局押分，準備開始！'); }));
 $('sound').addEventListener('click', async () => {
   await change(s => { s.sound = !s.sound; });
-  if (state.sound) playSound('Click'); else stopSounds();
+  if (state.sound) playSound('Click'); else stopSounds({ keepRun: !!state.pending });
 });
 
 async function animateTo(target) {
-  if (reducedMotion.matches || document.hidden) { highlight(target); await sleep(180); return; }
   const start = activeIndex < 0 ? 0 : activeIndex;
-  const distance = (target - start + 24) % 24;
-  const steps = 48 + distance;
-  playSound('Run', true);
-  for (let n = 1; n <= steps; n++) {
-    if (document.hidden) { highlight(target); break; }
-    highlight((start + n) % 24);
-    const remaining = steps - n;
-    const delay = remaining < 12 ? 45 + (12 - remaining) ** 2 * 1.6 : n < 8 ? 100 - n * 9 : 28;
-    await sleep(delay);
-  }
-  stopRun();
+  stopSounds();
+  const run = getSound('Run');
+  run.volume = .22;
+  run.muted = !state.sound || document.hidden;
+  highlight(start);
+  await playRunTimeline(run, progress => {
+    if (!reducedMotion.matches || progress === 1) highlight(wheelIndexAt(start, target, progress));
+  }, { onFallback: () => message('音效暫時無法播放，跑燈將以相同時長完成。') });
   playSound('Ding');
 }
 
@@ -259,7 +281,7 @@ async function animatePending() {
       if (result.kind === 'again') { playSound('Bingo'); await sleep(reducedMotion.matches ? 120 : 650); continue; }
       highlight(pending.index, result.kind === 'win');
       if (result.kind === 'win') {
-        playSound('Bingo'); center('比大小，獎分翻倍！', `贏得 ${format(result.win)} 分`);
+        center('比大小，獎分翻倍！', `贏得 ${format(result.win)} 分`);
         message(`中了 ${result.label}！按 Big／Small 比大小，或按 Score 收分。`, 'success');
       } else {
         playSound('NoBingo'); center('下一圈，好運見', result.label);
@@ -288,12 +310,11 @@ $('spin').addEventListener('click', async () => {
 async function onGuess(choice) {
   await act(async () => {
     guessPreviewBonus = state.bonus;
+    reminderDuringGuess = state.bonus > 0 && state.guesses === 0;
     $('machine').classList.add('is-guessing');
     let result;
     try {
       result = await change(s => guess(s, choice));
-      stopSounds();
-      playSound('Bingo2B');
       center(choice === 'big' ? '你選了 Big 大' : '你選了 Small 小', '比大小開獎中…');
       message('中央數字開獎中…');
       if (!reducedMotion.matches && !document.hidden) {
@@ -305,6 +326,7 @@ async function onGuess(choice) {
       }
     } finally {
       guessPreviewBonus = null;
+      reminderDuringGuess = false;
       $('machine').classList.remove('is-guessing');
       render();
     }
@@ -338,13 +360,15 @@ document.addEventListener('keydown', event => {
   if (/^[1-8]$/.test(event.key)) { event.preventDefault(); betCards[Number(event.key) - 1].querySelector('.bet-add').click(); }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopSounds();
+  const run = audio.get('Run');
+  if (run) run.muted = !state.sound || document.hidden;
+  if (document.hidden) stopSounds({ keepRun: !!state.pending });
   else { render(); if (state.pending && !animating && !actionBusy) animatePending(); }
 });
 window.addEventListener('storage', event => {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
   state = readState();
-  if (!state.sound) stopSounds();
+  if (!state.sound) stopSounds({ keepRun: !!state.pending });
   render();
   if (state.pending && !animating && !suppressStorageAnimation) animatePending();
   if (!state.pending && !animating) message('已同步另一個分頁的遊戲進度。');
@@ -355,6 +379,7 @@ window.addEventListener('pageshow', event => {
   if (event.persisted) { state = readState(); render(); if (state.pending) animatePending(); }
 });
 
+getSound('Run');
 state = readState();
 updateRescue(state);
 saveState();
