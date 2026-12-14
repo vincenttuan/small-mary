@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BOARD, SYMBOLS, initialState, restoreState, totalBet, setBet, clearBets, repeatBets,
+  startSpin, settleSpin, collect, guess, updateRescue, randomInt } from '../js/core.js';
+const spinning = (index = 3, amount = 10) => {
+  const s = initialState(); setBet(s, 0, amount); startSpin(s, () => index, 'round-1'); return s;
+};
+const wonState = () => { const s = spinning(); settleSpin(s, 'round-1', 0); return s; };
+
+test('board has 24 cells, eight symbols and two free-spin cells', () => {
+  assert.equal(BOARD.length, 24); assert.equal(SYMBOLS.length, 8);
+  assert.equal(BOARD.filter(s => s.id === 'again').length, 2);
+});
+test('bet selection reserves no credits; start deducts the sum exactly once', () => {
+  const s = initialState(); setBet(s, 0, 5); setBet(s, 7, 10);
+  assert.equal(s.credits, 1000); assert.equal(totalBet(s), 15);
+  startSpin(s, () => 3, 'id'); assert.equal(s.credits, 985);
+  assert.throws(() => startSpin(s, () => 3, 'id2')); assert.equal(s.credits, 985);
+  assert.throws(() => setBet(s, 0, 1));
+});
+test('bet limits, insufficient credits, clear and rebet', () => {
+  const s = initialState(); assert.throws(() => setBet(s, 0, 100));
+  s.credits = 5; setBet(s, 0, 5); assert.throws(() => setBet(s, 1, 1));
+  assert.throws(() => setBet(s, 0, -6)); clearBets(s); assert.equal(totalBet(s), 0);
+  assert.throws(() => startSpin(s)); s.previousBets[1] = 6;
+  assert.throws(() => repeatBets(s)); s.credits = 10; repeatBets(s); assert.equal(totalBet(s), 6);
+});
+test('every board symbol pays only the matching bet and correct multiplier', () => {
+  for (let index = 0; index < BOARD.length; index++) {
+    const cell = BOARD[index]; if (cell.id === 'again') continue;
+    const s = initialState(); s.bets.fill(1);
+    startSpin(s, () => index, 'payout');
+    const result = settleSpin(s, 'payout', 0);
+    const expected = cell.small ? 2 : SYMBOLS.find(x => x.id === cell.id).multiplier;
+    assert.equal(result.win, expected); assert.equal(s.credits, 992);
+    collect(s); assert.equal(s.credits, 992 + expected);
+  }
+});
+test('collect is idempotent by rejecting a second collection', () => {
+  const s = wonState(); assert.equal(s.bonus, 1000); assert.equal(s.credits, 990);
+  collect(s); assert.equal(s.credits, 1990); assert.equal(s.bonus, 0);
+  assert.throws(() => collect(s)); assert.equal(s.credits, 1990);
+});
+test('unselected target has no payout and can start another round', () => {
+  const s = spinning(0); const result = settleSpin(s, 'round-1', 0);
+  assert.equal(result.kind, 'miss'); assert.equal(s.bonus, 0);
+  startSpin(s, () => 0, 'next'); assert.equal(s.credits, 980);
+});
+test('free-spin chains preserve stakes and do not charge again', () => {
+  const s = spinning(9); const first = settleSpin(s, 'round-1', 0, () => 21);
+  assert.equal(first.kind, 'again'); assert.equal(s.credits, 990); assert.equal(s.pending.step, 1);
+  assert.equal(settleSpin(s, 'round-1', 0).kind, 'stale');
+  settleSpin(s, 'round-1', 1, () => 3); assert.equal(s.credits, 990);
+  settleSpin(s, 'round-1', 2); assert.equal(s.bonus, 1000); assert.equal(s.round, 1);
+  assert.equal(s.history.length, 1);
+});
+test('reload restores the original drawn result and prevents duplicate settlement', () => {
+  const s = restoreState(JSON.stringify(spinning())); assert.equal(s.pending.index, 3);
+  settleSpin(s, 'round-1', 0); assert.equal(s.bonus, 1000);
+  const restored = restoreState(JSON.stringify(s));
+  assert.equal(settleSpin(restored, 'round-1', 0).kind, 'stale');
+  collect(restored); assert.equal(restored.credits, 1990);
+});
+test('guess boundary digits 0/4 are small; 5/9 are big', () => {
+  for (const [number, choice] of [[0, 'small'], [4, 'small'], [5, 'big'], [9, 'big']]) {
+    const s = wonState(); const result = guess(s, choice, () => number);
+    assert.equal(result.won, true); assert.equal(s.bonus, 2000); assert.equal(s.credits, 990);
+  }
+});
+test('failed guess loses only the pending bonus', () => {
+  const s = wonState(); guess(s, 'small', () => 5);
+  assert.equal(s.bonus, 0); assert.equal(s.credits, 990); assert.throws(() => guess(s, 'big'));
+});
+test('three guesses maximum, recover guess count on reload, then collect', () => {
+  let s = wonState(); guess(s, 'big', () => 8);
+  s = restoreState(JSON.stringify(s)); assert.equal(s.guesses, 1);
+  guess(s, 'big', () => 8); guess(s, 'big', () => 8);
+  assert.throws(() => guess(s, 'big')); assert.equal(s.bonus, 8000);
+  collect(s); assert.equal(s.credits, 8990);
+});
+test('rescue deadline survives refresh and grants 60 credits only once', () => {
+  let s = initialState(); s.credits = 0; updateRescue(s, 1000);
+  assert.equal(s.rescueAt, 31000); updateRescue(s, 15000); assert.equal(s.rescueAt, 31000);
+  s = restoreState(JSON.stringify(s)); assert.equal(updateRescue(s, 30999), false);
+  assert.equal(updateRescue(s, 31000), true); assert.equal(s.credits, 60);
+  assert.equal(updateRescue(s, 32000), false); assert.equal(s.credits, 60);
+});
+test('rescue never grants credits during a spin or before collecting', () => {
+  const s = spinning(); s.credits = 0; updateRescue(s, 0); assert.equal(s.rescueAt, null);
+  settleSpin(s, 'round-1', 0); updateRescue(s, 40000); assert.equal(s.rescueAt, null);
+});
+test('malformed saves are rejected without evaluating their content', () => {
+  assert.equal(restoreState('{broken'), null);
+  for (const mutation of [s => s.credits = -1, s => s.bets = [], s => s.bonus = Infinity,
+    s => s.guesses = 4, s => s.pending = { id: 'x', step: 0, index: 24, bets: Array(8).fill(1) },
+    s => s.rescueAt = 'bad']) {
+    const s = initialState(); mutation(s); assert.equal(restoreState(s), null);
+  }
+});
+test('history is bounded and random selection stays inside requested ranges', () => {
+  const s = initialState(); s.bets[0] = 1;
+  for (let i = 0; i < 20; i++) { startSpin(s, () => 0, String(i)); settleSpin(s, String(i), 0); }
+  assert.equal(s.history.length, 12); assert.equal(s.history[0].round, 20);
+  for (let i = 0; i < 100; i++) { const n = randomInt(24); assert.ok(n >= 0 && n < 24); }
+});
