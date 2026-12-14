@@ -276,7 +276,7 @@ $('spin').addEventListener('click', async () => {
   await act(async () => {
     if (state.bonus) {
       const { amount } = await change(collect);
-      playSound('Bingo'); highlight(activeIndex);
+      stopSounds(); playSound('Bingo'); highlight(activeIndex);
       showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
       message(`已收下 ${format(amount)} 分！選好圖案，再來一局。`, 'success');
@@ -292,12 +292,13 @@ async function onGuess(choice) {
     let result;
     try {
       result = await change(s => guess(s, choice));
+      stopSounds();
+      playSound('Bingo2B');
       center(choice === 'big' ? '你選了 Big 大' : '你選了 Small 小', '比大小開獎中…');
       message('中央數字開獎中…');
       if (!reducedMotion.matches && !document.hidden) {
         for (let i = 0; i < 14; i++) {
           showGuessNumber(i % 10, true);
-          if (i % 4 === 0) playSound('Ding');
           await sleep(45 + i * 5);
           if (document.hidden) break;
         }
@@ -309,10 +310,10 @@ async function onGuess(choice) {
     }
     showGuessNumber(result.number, true);
     if (result.won) {
-      playSound('Bingo'); center('猜中了！獎分翻倍', `開出 ${result.number >= 5 ? '大' : '小'}`);
+      center('猜中了！獎分翻倍', `開出 ${result.number >= 5 ? '大' : '小'}`);
       message(state.guesses >= 3 ? `連過三關！按 Score 收下 ${format(state.bonus)} 分。` : `猜中！獎分翻倍為 ${format(state.bonus)}，可再比大小或按 Score 收分。`, 'success');
     } else {
-      playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
+      stopSounds(); playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
       message('猜錯了，本次獎分歸零；原有積分不受影響。');
       highlight(activeIndex);
     }
