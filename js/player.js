@@ -215,7 +215,7 @@ function render() {
   const canAffordBet = totalBet(state) > 0 && totalBet(state) <= state.credits;
   $('spin').disabled = !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
   $('spin').classList.toggle('collect', !!state.bonus);
-  $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Play 開始跑燈');
+  $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
   $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating;
   $('guess-count').textContent = `${state.bonus ? state.guesses : 0} / 3 次`;
   $('guess-small').disabled = $('guess-big').disabled = !state.bonus || state.guesses >= 3 || actionBusy || animating;
