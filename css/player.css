@@ -12,3 +12,7 @@ dialog{width:min(580px,calc(100% - 24px));max-height:86dvh;background:#ffffdf;co
 @keyframes ready-light{0%,49.99%{background-position:left center}50%,100%{background-position:right center}}
 .machine.can-guess .round-light:not(.on){animation-timing-function:steps(1,end)}
 .button-spin.collect:disabled{background-position:left center}
+/* Text-based Play face keeps the silver arcade style and scales with the cabinet. */
+.button-spin:not(.collect){background:linear-gradient(135deg,#f1f1ed 0%,#b9baba 45%,#dedfdd 75%,#8b8d8c 100%);border:1.1cqw outset #d2d3d0;box-shadow:inset 0 0 0 .35cqw #f3f3ed,inset 0 -1.5cqw 1.2cqw #878987}
+.button-spin:not(.collect)::after{content:'Play';position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:center;padding-top:.15cqw;font-family:Impact,'Arial Narrow',sans-serif;font-size:7.4cqw;font-weight:900;line-height:1.15;letter-spacing:-.2cqw;color:#ffeb00;-webkit-text-stroke:.3cqw #292929;paint-order:stroke fill;text-shadow:.25cqw .3cqw #333}
+.button-spin:not(.collect):disabled::after{color:#a9aaa8}

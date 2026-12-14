@@ -7,8 +7,8 @@
 <meta name="description" content="原版彩虹機台小瑪莉，復古七段數字、跑燈與比大小。手機電腦都能玩。">
 <title>小瑪莉 BAR 台｜復古原版</title>
 <link rel="icon" href="./assets/images/Apple.png">
-<link rel="stylesheet" href="./css/player.css?v=retro2">
-<script type="module" src="./js/player.js?v=retro11"></script>
+<link rel="stylesheet" href="./css/player.css?v=retro3">
+<script type="module" src="./js/player.js?v=retro12"></script>
 </head>
 <body>
 <main class="app-shell">
@@ -29,9 +29,9 @@
     <div id="rescue" class="rescue" hidden><img src="./assets/images/CopperPiggyBank.png" alt="補分小豬"><output id="rescue-digits" class="number-display"></output><span id="rescue-countdown" class="sr-only"></span></div>
     <button id="guess-big" class="arcade-button button-big" type="button" aria-label="Big 猜大，5 到 9" disabled></button>
     <button id="guess-small" class="arcade-button button-small" type="button" aria-label="Small 猜小，0 到 4" disabled></button>
-    <button id="spin" class="arcade-button button-spin" type="button" aria-label="Spin 開始跑燈" disabled></button>
+    <button id="spin" class="arcade-button button-spin" type="button" aria-label="Play 開始跑燈" disabled></button>
   </section>
-  <div id="status" class="game-message" role="status" aria-live="polite">點選水果押分，再按 Spin 開始！</div>
+  <div id="status" class="game-message" role="status" aria-live="polite">點選水果押分，再按 Play 開始！</div>
   <section class="utility-panel" aria-label="押分設定">
     <div class="chip-selector" aria-label="每次押分"><span>每次</span><button type="button" data-chip="1" aria-pressed="true">1 分</button><button type="button" data-chip="5" aria-pressed="false">5 分</button><button type="button" data-chip="10" aria-pressed="false">10 分</button><button type="button" id="subtract" aria-pressed="false">減分</button></div>
     <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong></span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
