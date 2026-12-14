@@ -17,6 +17,16 @@ let actionBusy = false;
 let canStore = true;
 let suppressStorageAnimation = false;
 
+// Capture real user clicks before a button handler disables the controls.
+// One touch produces one short pulse, independent of the sound setting.
+document.addEventListener('click', event => {
+  if (!event.isTrusted || document.hidden) return;
+  const control = event.target?.closest?.('button, summary, [role="button"]');
+  if (!control || control.matches(':disabled') || control.getAttribute('aria-disabled') === 'true') return;
+  try { navigator.vibrate?.(20); }
+  catch { /* Unsupported or blocked vibration must never interrupt a game action. */ }
+}, { capture: true });
+
 function storageWarning(text) {
   $('storage-warning').hidden = false;
   $('storage-warning').textContent = text;
