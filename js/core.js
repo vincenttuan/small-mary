@@ -27,9 +27,11 @@ export const STORAGE_KEY = 'small-mary:v1';
 const blankBets = () => Array(8).fill(0);
 const integer = (n, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 export const totalBet = state => state.bets.reduce((sum, n) => sum + n, 0);
+export const BET_STEP = 5;
+export const unpaidBet = state => totalBet(state) - (state.reservedBet ?? 0);
 export const guessMultiplier = state => state.bonus ? Math.min(state.guesses + 1, 9) : 1;
 export function initialState() {
-  return { version: 1, credits: 1000, bets: blankBets(), previousBets: blankBets(),
+  return { version: 1, credits: 1000, reservedBet: 0, bets: blankBets(), previousBets: blankBets(),
     bonus: 0, guessBase: 0, guesses: 0, lastGuess: null, round: 0, pending: null, history: [], sound: true, rescueAt: null };
 }
 export function restoreState(raw) {
@@ -39,14 +41,17 @@ export function restoreState(raw) {
     if (!s || s.version !== 1 || !integer(s.credits) || !integer(s.bonus) ||
       !integer(s.round) || !integer(s.guesses) || !validBets(s.bets) || !validBets(s.previousBets)) return null;
     if (s.guessBase !== undefined && (!integer(s.guessBase) || (s.bonus > 0 && s.guessBase === 0))) return null;
+    const reservedBet = s.reservedBet ?? 0;
+    if (!integer(reservedBet, totalBet(s)) || !integer(s.credits + reservedBet) ||
+      ((s.pending || s.bonus) && reservedBet !== 0)) return null;
     if (s.pending && (!integer(s.pending.index, 23) || !integer(s.pending.step) ||
       !validBets(s.pending.bets) || s.pending.bets.every(n => n === 0) ||
       typeof s.pending.id !== 'string' || s.pending.id.length > 100 || s.bonus !== 0)) return null;
-    if (s.rescueAt !== null && (!integer(s.rescueAt) || s.credits > 0 || s.bonus || s.pending)) return null;
+    if (s.rescueAt !== null && (!integer(s.rescueAt) || s.credits > 0 || reservedBet || s.bonus || s.pending)) return null;
     if (!Array.isArray(s.history)) return null;
     const history = s.history.slice(0, 12).filter(h => h && integer(h.round) &&
       typeof h.label === 'string' && h.label.length < 60 && integer(h.win) && integer(h.bet));
-    return { version: 1, credits: s.credits, bets: [...s.bets], previousBets: [...s.previousBets],
+    return { version: 1, credits: s.credits, reservedBet, bets: [...s.bets], previousBets: [...s.previousBets],
       bonus: s.bonus, guessBase: s.guessBase ?? s.bonus,
       guesses: s.guessBase === undefined && s.bonus ? 0 : s.guesses, round: s.round,
       lastGuess: s.lastGuess && integer(s.lastGuess.number, 9) && ['big', 'small'].includes(s.lastGuess.choice) && typeof s.lastGuess.won === 'boolean'
@@ -71,24 +76,33 @@ export function setBet(s, index, delta) {
   if (!integer(index, 7) || !Number.isInteger(delta)) throw new Error('押分設定錯誤');
   const next = s.bets[index] + delta;
   if (next < 0 || next > 99) throw new Error('每種圖案可押 0～99 分');
-  if (delta > 0 && totalBet(s) + delta > s.credits) throw new Error('積分不足，請減少押分');
+  if (delta > 0 && delta > s.credits) throw new Error('積分不足，無法押分');
+  const paid = s.reservedBet ?? 0;
+  const payment = delta > 0 ? delta : -Math.min(-delta, paid);
+  s.credits -= payment; s.reservedBet = paid + payment;
   s.bets[index] = next;
   return s;
 }
-export function clearBets(s) { idle(s); s.bets = blankBets(); return s; }
+export function placeBet(s, index) { return setBet(s, index, BET_STEP); }
+export function clearBets(s) {
+  idle(s); s.credits += s.reservedBet ?? 0; s.reservedBet = 0; s.bets = blankBets(); return s;
+}
 export function repeatBets(s) {
   idle(s);
   const sum = s.previousBets.reduce((a, b) => a + b, 0);
   if (!sum) throw new Error('先玩一局，就能重押上局');
-  if (sum > s.credits) throw new Error('積分不足，無法重押上局');
+  const available = s.credits + (s.reservedBet ?? 0);
+  if (sum > available) throw new Error('積分不足，無法重押上局');
+  s.credits = available - sum; s.reservedBet = sum;
   s.bets = [...s.previousBets]; return s;
 }
 export function startSpin(s, rng = randomInt, id = globalThis.crypto.randomUUID()) {
   idle(s);
   const cost = totalBet(s);
   if (!cost) throw new Error('先選一個喜歡的圖案押分');
-  if (cost > s.credits) throw new Error('積分不足，請減少押分');
-  s.credits -= cost; s.round++; s.guesses = 0; s.guessBase = 0; s.lastGuess = null; s.rescueAt = null;
+  const remaining = unpaidBet(s);
+  if (remaining > s.credits) throw new Error('積分不足，請清除後重新押分');
+  s.credits -= remaining; s.reservedBet = 0; s.round++; s.guesses = 0; s.guessBase = 0; s.lastGuess = null; s.rescueAt = null;
   s.previousBets = [...s.bets];
   s.pending = { id, index: rng(24), bets: [...s.bets], step: 0 };
   return s;
@@ -107,6 +121,7 @@ export function settleSpin(s, expectedId, expectedStep, rng = randomInt) {
   const win = p.bets[symbolIndex] * multiplier;
   const label = `${cell.small ? '小' : ''}${symbol.name} ×${multiplier}`;
   s.bonus = win; s.guessBase = win; s.pending = null;
+  if (!win) s.bets = blankBets();
   s.history.unshift({ round: s.round, label, win, bet: p.bets.reduce((a, b) => a + b, 0) });
   s.history = s.history.slice(0, 12);
   return { state: s, kind: win ? 'win' : 'miss', win, label };
@@ -115,6 +130,7 @@ export function collect(s) {
   if (s.pending || !s.bonus) throw new Error('目前沒有待領獎分');
   const amount = s.bonus;
   s.credits += amount; s.bonus = 0; s.guessBase = 0; s.guesses = 0; s.lastGuess = null;
+  s.bets = blankBets();
   return { state: s, amount };
 }
 export function guess(s, choice, rng = randomInt) {
@@ -128,11 +144,12 @@ export function guess(s, choice, rng = randomInt) {
   const won = (number >= 5 ? 'big' : 'small') === choice;
   s.guesses++; s.bonus = won ? nextBonus : 0;
   s.guessBase = won ? s.guessBase || previousBonus : 0;
+  if (!won) s.bets = blankBets();
   s.lastGuess = { number, choice, won };
   return { state: s, number, won, multiplier: guessMultiplier(s), previousBonus };
 }
 export function updateRescue(s, now = Date.now()) {
-  if (s.credits || s.bonus || s.pending) { s.rescueAt = null; return false; }
+  if (s.credits || s.reservedBet || s.bonus || s.pending) { s.rescueAt = null; return false; }
   if (s.rescueAt === null) { s.rescueAt = now + 30000; return false; }
   if (now < s.rescueAt) return false;
   s.credits = 60; s.rescueAt = null;

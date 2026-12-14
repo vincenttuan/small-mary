@@ -1,5 +1,5 @@
-import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro16';
+import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, placeBet, BET_STEP, unpaidBet, slotMultiplier,
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro17';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 
 const $ = id => document.getElementById(id);
@@ -7,8 +7,6 @@ const format = n => n.toLocaleString('en-US');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let state = initialState();
-let chip = 1;
-let subtract = false;
 let guessPreviewBonus = null;
 let guessPreviewMultiplier = null;
 let reminderDuringGuess = false;
@@ -174,7 +172,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   el.className = 'bet-card';
   el.innerHTML = `<button type="button" class="bet-add" data-symbol="${symbol.id}" aria-label="${symbol.name}押分"></button><div class="bet-value"><output class="number-display" aria-label="${symbol.name}押分"></output></div>`;
   el.querySelector('.bet-add').addEventListener('click', () => act(
-    () => change(s => setBet(s, i, subtract ? -Math.min(chip, s.bets[i]) : chip)), betNotes[i]));
+    () => change(s => placeBet(s, i)), betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
   payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>大 ×${symbol.multiplier}</strong><strong>小 ×${symbol.smallMultiplier}</strong>`;
@@ -203,17 +201,11 @@ function render() {
     digits(card.querySelector('output'), state.bets[i], 2, `${SYMBOLS[i].name}押分 `);
     const add = card.querySelector('.bet-add');
     add.disabled = locked;
-    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 分，${subtract ? '減少' : '增加'} ${chip} 分`);
-  });
-  document.querySelectorAll('[data-chip]').forEach(button => {
-    button.setAttribute('aria-pressed', String(Number(button.dataset.chip) === chip));
-    button.disabled = locked;
+    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 分，押 ${BET_STEP} 分並扣 ${BET_STEP} 積分`);
   });
   $('clear').disabled = locked || !totalBet(state);
-  $('subtract').disabled = locked;
-  $('subtract').setAttribute('aria-pressed', String(subtract));
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
-  const canAffordBet = totalBet(state) > 0 && totalBet(state) <= state.credits;
+  const canAffordBet = totalBet(state) > 0 && unpaidBet(state) <= state.credits;
   $('spin').disabled = !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
   $('spin').classList.toggle('collect', !!state.bonus);
   $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
@@ -251,16 +243,7 @@ async function act(action, sound = 'Click') {
   catch (error) { message(error.message || '這次操作未完成，請再試一次。', 'error'); }
   finally { actionBusy = false; render(); }
 }
-document.querySelectorAll('[data-chip]').forEach(button => button.addEventListener('click', () => {
-  if (state.pending || state.bonus || actionBusy || animating) return;
-  chip = Number(button.dataset.chip); playSound('Click'); render();
-}));
-$('subtract').addEventListener('click', () => {
-  if (state.pending || state.bonus || actionBusy || animating) return;
-  subtract = !subtract; render();
-  message(subtract ? '減分模式：點選水果減少押分。' : '加分模式：點選水果增加押分。');
-});
-$('clear').addEventListener('click', () => act(async () => { await change(clearBets); message('押分已清除，重新選擇幸運圖案。'); }));
+$('clear').addEventListener('click', () => act(async () => { await change(clearBets); message('押分已清除，未開局的押分已退回。'); }));
 $('repeat').addEventListener('click', () => act(async () => { await change(repeatBets); message('已放好上局押分，準備開始！'); }));
 $('sound').addEventListener('click', async () => {
   await change(s => { s.sound = !s.sound; });
@@ -315,7 +298,7 @@ $('spin').addEventListener('click', async () => {
       stopSounds(); playSound('Bingo2'); highlight(activeIndex);
       showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
-      message(`已收下 ${format(amount)} 分！押分已保留，可直接按 Spin 再玩。`, 'success');
+      message(`已收下 ${format(amount)} 分！本局押注已清空，請重新押注。`, 'success');
     } else { await change(s => startSpin(s)); }
   }, null);
   if (state.pending) await animatePending();
@@ -352,7 +335,7 @@ async function onGuess(choice) {
       message(`開出 ${result.number}，猜中！Bonus ${format(result.previousBonus)} × ${result.multiplier}＝${format(state.bonus)} 分，可繼續比大小或按 Score 收分。`, 'success');
     } else {
       stopSounds(); playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
-      message(`開出 ${result.number}，猜錯了，本次獎分歸零。押分已保留，可按 Spin 開始下一輪。`);
+      message(`開出 ${result.number}，猜錯了，本次獎分歸零，押注已清空。請重新押注。`);
       highlight(activeIndex);
     }
   }, choice === 'big' ? 'Ding4' : 'Ding2');

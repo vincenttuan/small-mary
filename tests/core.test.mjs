@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD, SYMBOLS, initialState, restoreState, totalBet, setBet, clearBets, repeatBets,
+import { BOARD, SYMBOLS, initialState, restoreState, totalBet, setBet, placeBet, unpaidBet, clearBets, repeatBets,
   startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue, randomInt } from '../js/core.js';
 const spinning = (index = 3, amount = 10) => {
   const s = initialState(); setBet(s, 0, amount); startSpin(s, () => index, 'round-1'); return s;
@@ -11,12 +11,40 @@ test('board has 24 cells, eight symbols and two free-spin cells', () => {
   assert.equal(BOARD.length, 24); assert.equal(SYMBOLS.length, 8);
   assert.equal(BOARD.filter(s => s.id === 'again').length, 2);
 });
-test('bet selection reserves no credits; start deducts the sum exactly once', () => {
-  const s = initialState(); setBet(s, 0, 5); setBet(s, 7, 10);
-  assert.equal(s.credits, 1000); assert.equal(totalBet(s), 15);
+test('each press immediately deducts five credits and Spin does not charge twice', () => {
+  const s = initialState();
+  for (let i = 0; i < 3; i++) {
+    placeBet(s, i); assert.equal(s.credits, 1000 - 5 * (i + 1));
+    assert.equal(s.bets[i], 5);
+  }
+  assert.equal(totalBet(s), 15); assert.equal(s.reservedBet, 15); assert.equal(unpaidBet(s), 0);
   startSpin(s, () => 3, 'id'); assert.equal(s.credits, 985);
   assert.throws(() => startSpin(s, () => 3, 'id2')); assert.equal(s.credits, 985);
   assert.throws(() => setBet(s, 0, 1));
+});
+
+test('prepaid bets survive reload and can use the last five credits without rescue', () => {
+  let s = initialState(); s.credits = 5; placeBet(s, 0);
+  assert.equal(s.credits, 0); assert.equal(updateRescue(s, 0), false); assert.equal(s.rescueAt, null);
+  s = restoreState(JSON.stringify(s)); assert.equal(s.reservedBet, 5);
+  startSpin(s, () => 0, 'last-five'); assert.equal(s.credits, 0); assert.equal(s.reservedBet, 0);
+});
+
+test('clear refunds only prepaid unused stakes and repeating stakes never double charges', () => {
+  const s = initialState(); placeBet(s, 0); placeBet(s, 1);
+  clearBets(s); assert.equal(s.credits, 1000); assert.equal(s.reservedBet, 0);
+  clearBets(s); assert.equal(s.credits, 1000);
+  s.previousBets[0] = 10; repeatBets(s); assert.equal(s.credits, 990);
+  repeatBets(s); assert.equal(s.credits, 990);
+  startSpin(s, () => 0, 'repeat'); assert.equal(s.credits, 990);
+  settleSpin(s, 'repeat', 0); clearBets(s); assert.equal(s.credits, 990);
+});
+
+test('insufficient credits and a full item reject a press without deducting money', () => {
+  const s = initialState(); s.credits = 4;
+  assert.throws(() => placeBet(s, 0)); assert.equal(s.credits, 4); assert.equal(totalBet(s), 0);
+  s.credits = 1000; s.bets[0] = 95;
+  assert.throws(() => placeBet(s, 0)); assert.equal(s.credits, 1000); assert.equal(s.reservedBet, 0);
 });
 test('bet limits, insufficient credits, clear and rebet', () => {
   const s = initialState(); assert.throws(() => setBet(s, 0, 100));
@@ -66,19 +94,19 @@ test('collect is idempotent by rejecting a second collection', () => {
 test('unselected target has no payout and can start another round', () => {
   const s = spinning(0); const result = settleSpin(s, 'round-1', 0);
   assert.equal(result.kind, 'miss'); assert.equal(s.bonus, 0);
-  assert.equal(totalBet(s), 10);
-  startSpin(s, () => 0, 'next'); assert.equal(s.credits, 980);
+  assert.equal(totalBet(s), 0); assert.throws(() => startSpin(s));
+  placeBet(s, 0); startSpin(s, () => 0, 'next'); assert.equal(s.credits, 985);
 });
-test('all eight stakes survive settlement, collection and reload for the next round', () => {
+test('stakes remain during the bonus round and clear after collection for the next round', () => {
   const s = initialState(); s.bets = [1, 2, 3, 4, 5, 6, 7, 8];
   startSpin(s, () => 3, 'clear-round'); settleSpin(s, 'clear-round', 0);
   assert.deepEqual(s.bets, [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(s.previousBets, [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(s.bonus, 100); collect(s);
   const restored = restoreState(JSON.stringify(s));
-  assert.deepEqual(restored.bets, s.bets);
-  startSpin(restored, () => 3, 'next-round'); assert.equal(restored.credits, 1028);
-  assert.equal(totalBet(restored), 36);
+  assert.deepEqual(restored.bets, Array(8).fill(0));
+  assert.throws(() => startSpin(restored));
+  placeBet(restored, 0); startSpin(restored, () => 3, 'next-round'); assert.equal(restored.credits, 1059);
 });
 test('free-spin chains preserve stakes and do not charge again', () => {
   const s = spinning(9); const first = settleSpin(s, 'round-1', 0, () => 21);
@@ -163,9 +191,8 @@ test('old doubling saves keep their full bonus as the new multiplier base', () =
   guess(s, 'big', () => 8); assert.equal(s.bonus, 16000); assert.equal(guessMultiplier(s), 2);
 });
 
-test('retained unaffordable bets block Spin until reduced or cleared', () => {
-  const s = initialState(); s.credits = 10; setBet(s, 0, 10);
-  startSpin(s, () => 0, 'empty'); settleSpin(s, 'empty', 0);
+test('legacy unpaid bets cannot start without sufficient credits and clear gives no refund', () => {
+  const s = initialState(); s.credits = 0; s.bets[0] = 10;
   assert.equal(totalBet(s), 10); assert.throws(() => startSpin(s));
   updateRescue(s, 0); updateRescue(s, 30000);
   assert.equal(totalBet(s), 10); clearBets(s); assert.equal(totalBet(s), 0);
@@ -175,7 +202,7 @@ test('a loss after more than three guesses still returns to betting', () => {
   const s = wonState();
   for (let i = 0; i < 5; i++) guess(s, 'big', () => 8);
   guess(s, 'small', () => 9);
-  assert.equal(s.bonus, 0); assert.equal(s.credits, 990);
+  assert.equal(s.bonus, 0); assert.equal(s.credits, 990); assert.equal(totalBet(s), 0);
   setBet(s, 0, 1); startSpin(s, () => 3, 'after-guesses');
   assert.equal(s.guesses, 0); assert.equal(s.lastGuess, null);
 });
