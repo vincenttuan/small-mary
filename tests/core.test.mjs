@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD, SYMBOLS, initialState, restoreState, totalBet, setBet, placeBet, unpaidBet, clearBets, repeatBets,
+import { BOARD, SYMBOLS, initialState, restoreState, totalBet, totalStake, setBet, placeBet, unpaidBet, clearBets, repeatBets,
   startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue, randomInt } from '../js/core.js';
 const spinning = (index = 3, amount = 10) => {
   const s = initialState(); setBet(s, 0, amount); startSpin(s, () => index, 'round-1'); return s;
@@ -15,9 +15,9 @@ test('each press immediately deducts five credits and Spin does not charge twice
   const s = initialState();
   for (let i = 0; i < 3; i++) {
     placeBet(s, i); assert.equal(s.credits, 1000 - 5 * (i + 1));
-    assert.equal(s.bets[i], 5);
+    assert.equal(s.bets[i], 1);
   }
-  assert.equal(totalBet(s), 15); assert.equal(s.reservedBet, 15); assert.equal(unpaidBet(s), 0);
+  assert.equal(totalBet(s), 3); assert.equal(totalStake(s), 15); assert.equal(s.reservedBet, 15); assert.equal(unpaidBet(s), 0);
   startSpin(s, () => 3, 'id'); assert.equal(s.credits, 985);
   assert.throws(() => startSpin(s, () => 3, 'id2')); assert.equal(s.credits, 985);
   assert.throws(() => setBet(s, 0, 1));
@@ -30,28 +30,48 @@ test('prepaid bets survive reload and can use the last five credits without resc
   startSpin(s, () => 0, 'last-five'); assert.equal(s.credits, 0); assert.equal(s.reservedBet, 0);
 });
 
+test('two apple presses cost ten credits and pay ten points on either apple size', () => {
+  for (const index of [2, 10]) {
+    let s = initialState(); placeBet(s, 7); placeBet(s, 7);
+    assert.equal(s.bets[7], 2); assert.equal(s.credits, 990); assert.equal(totalStake(s), 10);
+    s = restoreState(JSON.stringify(s)); startSpin(s, () => index, 'two-apples');
+    assert.equal(s.credits, 990);
+    const result = settleSpin(s, 'two-apples', 0); assert.equal(result.win, 10);
+    collect(s); assert.equal(s.credits, 1000); assert.equal(totalBet(s), 0);
+  }
+});
+
+test('old amount-based unstarted bets are refunded once during migration', () => {
+  const old = initialState(); old.version = 1; old.bets[7] = 10;
+  old.previousBets[7] = 10; old.reservedBet = 10; old.credits = 990;
+  const s = restoreState(JSON.stringify(old));
+  assert.equal(s.version, 2); assert.equal(s.credits, 1000); assert.equal(totalBet(s), 0);
+  assert.equal(s.reservedBet, 0); assert.equal(s.previousBets[7], 2);
+  assert.equal(restoreState(JSON.stringify(s)).credits, 1000);
+});
+
 test('clear refunds only prepaid unused stakes and repeating stakes never double charges', () => {
   const s = initialState(); placeBet(s, 0); placeBet(s, 1);
   clearBets(s); assert.equal(s.credits, 1000); assert.equal(s.reservedBet, 0);
   clearBets(s); assert.equal(s.credits, 1000);
-  s.previousBets[0] = 10; repeatBets(s); assert.equal(s.credits, 990);
-  repeatBets(s); assert.equal(s.credits, 990);
-  startSpin(s, () => 0, 'repeat'); assert.equal(s.credits, 990);
-  settleSpin(s, 'repeat', 0); clearBets(s); assert.equal(s.credits, 990);
+  s.previousBets[0] = 10; repeatBets(s); assert.equal(s.credits, 950);
+  repeatBets(s); assert.equal(s.credits, 950);
+  startSpin(s, () => 0, 'repeat'); assert.equal(s.credits, 950);
+  settleSpin(s, 'repeat', 0); clearBets(s); assert.equal(s.credits, 950);
 });
 
 test('insufficient credits and a full item reject a press without deducting money', () => {
   const s = initialState(); s.credits = 4;
   assert.throws(() => placeBet(s, 0)); assert.equal(s.credits, 4); assert.equal(totalBet(s), 0);
-  s.credits = 1000; s.bets[0] = 95;
+  s.credits = 1000; s.bets[0] = 99;
   assert.throws(() => placeBet(s, 0)); assert.equal(s.credits, 1000); assert.equal(s.reservedBet, 0);
 });
 test('bet limits, insufficient credits, clear and rebet', () => {
   const s = initialState(); assert.throws(() => setBet(s, 0, 100));
-  s.credits = 5; setBet(s, 0, 5); assert.throws(() => setBet(s, 1, 1));
-  assert.throws(() => setBet(s, 0, -6)); clearBets(s); assert.equal(totalBet(s), 0);
+  s.credits = 5; setBet(s, 0, 1); assert.throws(() => setBet(s, 1, 1));
+  assert.throws(() => setBet(s, 0, -2)); clearBets(s); assert.equal(totalBet(s), 0);
   assert.throws(() => startSpin(s)); s.previousBets[1] = 6;
-  assert.throws(() => repeatBets(s)); s.credits = 10; repeatBets(s); assert.equal(totalBet(s), 6);
+  assert.throws(() => repeatBets(s)); s.credits = 30; repeatBets(s); assert.equal(totalBet(s), 6);
 });
 test('every board symbol pays only the matching bet and correct multiplier', () => {
   for (let index = 0; index < BOARD.length; index++) {
@@ -59,13 +79,13 @@ test('every board symbol pays only the matching bet and correct multiplier', () 
     const s = initialState(); s.bets.fill(1);
     startSpin(s, () => index, 'payout');
     const result = settleSpin(s, 'payout', 0);
-    const smallPayouts = { bar: 50, seven: 20, star: 15, watermelon: 10, bell: 10, mango: 5, orange: 5, apple: 2 };
+    const smallPayouts = { bar: 100, seven: 40, star: 30, watermelon: 20, bell: 20, mango: 15, orange: 10, apple: 5 };
     const expected = cell.small ? smallPayouts[cell.id] : SYMBOLS.find(x => x.id === cell.id).multiplier;
-    assert.equal(result.win, expected); assert.equal(s.credits, 992);
-    collect(s); assert.equal(s.credits, 992 + expected);
+    assert.equal(result.win, expected); assert.equal(s.credits, 960);
+    collect(s); assert.equal(s.credits, 960 + expected);
   }
 });
-test('all three small apples match the artwork and pay 2x, large apples pay 5x', () => {
+test('all five apples match the artwork and pay five points per bet', () => {
   const applePositions = BOARD.map((cell, index) => ({ ...cell, index })).filter(cell => cell.id === 'apple');
   assert.deepEqual(applePositions.filter(cell => cell.small).map(cell => cell.index), [2, 8, 14]);
   assert.deepEqual(applePositions.filter(cell => !cell.small).map(cell => cell.index), [10, 22]);
@@ -73,29 +93,29 @@ test('all three small apples match the artwork and pay 2x, large apples pay 5x',
     const s = initialState(); s.bets[7] = 10;
     startSpin(s, () => cell.index, 'apple-test');
     const result = settleSpin(s, 'apple-test', 0);
-    assert.equal(result.win, cell.small ? 20 : 50);
-    assert.equal(result.label, cell.small ? '小蘋果 ×2' : '蘋果 ×5');
+    assert.equal(result.win, 50);
+    assert.equal(result.label, cell.small ? '小蘋果 ×5' : '蘋果 ×5');
   }
 });
-test('small BAR pays 50x and free spins preserve stakes until tiered settlement', () => {
+test('small BAR pays the same 100 points as large BAR after free spins', () => {
   const s = spinning(9, 10);
   settleSpin(s, 'round-1', 0, () => 4);
-  assert.equal(s.credits, 990); assert.equal(totalBet(s), 10);
+  assert.equal(s.credits, 950); assert.equal(totalBet(s), 10);
   const result = settleSpin(s, 'round-1', 1);
-  assert.equal(result.win, 500); assert.equal(result.label, '小BAR ×50');
+  assert.equal(result.win, 1000); assert.equal(result.label, '小BAR ×100');
   assert.equal(totalBet(s), 10);
-  collect(s); assert.equal(s.credits, 1490);
+  collect(s); assert.equal(s.credits, 1950);
 });
 test('collect is idempotent by rejecting a second collection', () => {
-  const s = wonState(); assert.equal(s.bonus, 1000); assert.equal(s.credits, 990);
-  collect(s); assert.equal(s.credits, 1990); assert.equal(s.bonus, 0);
-  assert.throws(() => collect(s)); assert.equal(s.credits, 1990);
+  const s = wonState(); assert.equal(s.bonus, 1000); assert.equal(s.credits, 950);
+  collect(s); assert.equal(s.credits, 1950); assert.equal(s.bonus, 0);
+  assert.throws(() => collect(s)); assert.equal(s.credits, 1950);
 });
 test('unselected target has no payout and can start another round', () => {
   const s = spinning(0); const result = settleSpin(s, 'round-1', 0);
   assert.equal(result.kind, 'miss'); assert.equal(s.bonus, 0);
   assert.equal(totalBet(s), 0); assert.throws(() => startSpin(s));
-  placeBet(s, 0); startSpin(s, () => 0, 'next'); assert.equal(s.credits, 985);
+  placeBet(s, 0); startSpin(s, () => 0, 'next'); assert.equal(s.credits, 945);
 });
 test('stakes remain during the bonus round and clear after collection for the next round', () => {
   const s = initialState(); s.bets = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -106,14 +126,14 @@ test('stakes remain during the bonus round and clear after collection for the ne
   const restored = restoreState(JSON.stringify(s));
   assert.deepEqual(restored.bets, Array(8).fill(0));
   assert.throws(() => startSpin(restored));
-  placeBet(restored, 0); startSpin(restored, () => 3, 'next-round'); assert.equal(restored.credits, 1059);
+  placeBet(restored, 0); startSpin(restored, () => 3, 'next-round'); assert.equal(restored.credits, 915);
 });
 test('free-spin chains preserve stakes and do not charge again', () => {
   const s = spinning(9); const first = settleSpin(s, 'round-1', 0, () => 21);
-  assert.equal(first.kind, 'again'); assert.equal(s.credits, 990); assert.equal(s.pending.step, 1);
+  assert.equal(first.kind, 'again'); assert.equal(s.credits, 950); assert.equal(s.pending.step, 1);
   assert.equal(totalBet(s), 10);
   assert.equal(settleSpin(s, 'round-1', 0).kind, 'stale');
-  settleSpin(s, 'round-1', 1, () => 3); assert.equal(s.credits, 990);
+  settleSpin(s, 'round-1', 1, () => 3); assert.equal(s.credits, 950);
   settleSpin(s, 'round-1', 2); assert.equal(s.bonus, 1000); assert.equal(s.round, 1);
   assert.equal(totalBet(s), 10);
   assert.equal(s.history.length, 1);
@@ -123,17 +143,17 @@ test('reload restores the original drawn result and prevents duplicate settlemen
   settleSpin(s, 'round-1', 0); assert.equal(s.bonus, 1000);
   const restored = restoreState(JSON.stringify(s));
   assert.equal(settleSpin(restored, 'round-1', 0).kind, 'stale');
-  collect(restored); assert.equal(restored.credits, 1990);
+  collect(restored); assert.equal(restored.credits, 1950);
 });
 test('guess boundary digits 0/4 are small; 5/9 are big', () => {
   for (const [number, choice] of [[0, 'small'], [4, 'small'], [5, 'big'], [9, 'big']]) {
     const s = wonState(); const result = guess(s, choice, () => number);
-    assert.equal(result.won, true); assert.equal(s.bonus, 2000); assert.equal(s.credits, 990);
+    assert.equal(result.won, true); assert.equal(s.bonus, 2000); assert.equal(s.credits, 950);
   }
 });
 test('failed guess loses only the pending bonus', () => {
   const s = wonState(); guess(s, 'small', () => 5);
-  assert.equal(s.bonus, 0); assert.equal(s.credits, 990); assert.throws(() => guess(s, 'big'));
+  assert.equal(s.bonus, 0); assert.equal(s.credits, 950); assert.throws(() => guess(s, 'big'));
 });
 test('central guess number and winning side survive reload and clear on collection', () => {
   let s = wonState(); guess(s, 'big', () => 6);
@@ -147,7 +167,7 @@ test('central guess number and winning side survive reload and clear on collecti
 test('legacy saves retain credits and bonus when no guess display was stored', () => {
   const old = wonState(); delete old.lastGuess;
   const restored = restoreState(JSON.stringify(old));
-  assert.equal(restored.credits, 990); assert.equal(restored.bonus, 1000);
+  assert.equal(restored.credits, 950); assert.equal(restored.bonus, 1000);
   assert.equal(restored.lastGuess, null);
 });
 test('each multiplier applies to the current bonus, persists, and continues multiplying by nine', () => {
@@ -163,7 +183,7 @@ test('each multiplier applies to the current bonus, persists, and continues mult
     assert.equal(s.guesses, i); assert.equal(s.bonus, expectedBonus);
     assert.equal(guessMultiplier(s), Math.min(i + 1, 9)); assert.equal(s.guessBase, 1000);
   }
-  collect(s); assert.equal(s.credits, 990 + expectedBonus); assert.equal(s.guesses, 0);
+  collect(s); assert.equal(s.credits, 950 + expectedBonus); assert.equal(s.guesses, 0);
   assert.equal(guessMultiplier(s), 1); assert.equal(s.guessBase, 0);
 });
 
@@ -202,7 +222,7 @@ test('a loss after more than three guesses still returns to betting', () => {
   const s = wonState();
   for (let i = 0; i < 5; i++) guess(s, 'big', () => 8);
   guess(s, 'small', () => 9);
-  assert.equal(s.bonus, 0); assert.equal(s.credits, 990); assert.equal(totalBet(s), 0);
+  assert.equal(s.bonus, 0); assert.equal(s.credits, 950); assert.equal(totalBet(s), 0);
   setBet(s, 0, 1); startSpin(s, () => 3, 'after-guesses');
   assert.equal(s.guesses, 0); assert.equal(s.lastGuess, null);
 });

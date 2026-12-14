@@ -1,5 +1,5 @@
-import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, placeBet, BET_STEP, unpaidBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro17';
+import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, totalStake, placeBet, BET_COST, unpaidBet, slotMultiplier,
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro18';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 
 const $ = id => document.getElementById(id);
@@ -132,7 +132,7 @@ const cells = BOARD.map((cell, i) => {
   } else {
     const symbol = SYMBOLS.find(s => s.id === cell.id);
     const multiplier = slotMultiplier(cell);
-    el.setAttribute('aria-label', `${cell.small ? '小' : ''}${symbol.name}，${multiplier} 倍`);
+    el.setAttribute('aria-label', `${cell.small ? '小' : ''}${symbol.name}，每次 ${multiplier} 分`);
   }
   $('board').append(el);
   const lamp = document.createElement('span');
@@ -175,7 +175,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
     () => change(s => placeBet(s, i)), betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>大 ×${symbol.multiplier}</strong><strong>小 ×${symbol.smallMultiplier}</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });
@@ -191,17 +191,17 @@ function render() {
   digits($('credits'), state.credits, 7, '目前積分 ');
   digits($('bonus'), guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
   digits($('draw-number'), guessPreviewMultiplier ?? guessMultiplier(state), 1, '本局獎分倍率 ');
-  $('total-bet').textContent = totalBet(state);
+  $('total-bet').textContent = totalStake(state);
   $('sound').setAttribute('aria-pressed', String(state.sound));
   $('sound-label').textContent = state.sound ? '音效開' : '音效關';
   $('sound-icon').textContent = state.sound ? '♫' : '♪';
   const locked = !!state.pending || !!state.bonus || animating || actionBusy;
   betCards.forEach((card, i) => {
     card.classList.toggle('selected', state.bets[i] > 0);
-    digits(card.querySelector('output'), state.bets[i], 2, `${SYMBOLS[i].name}押分 `);
+    digits(card.querySelector('output'), state.bets[i], 2, `${SYMBOLS[i].name}押注次數 `);
     const add = card.querySelector('.bet-add');
     add.disabled = locked;
-    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 分，押 ${BET_STEP} 分並扣 ${BET_STEP} 積分`);
+    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 次，增加 1 次並扣 ${BET_COST} 元`);
   });
   $('clear').disabled = locked || !totalBet(state);
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
