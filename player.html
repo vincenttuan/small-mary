@@ -1,95 +1,58 @@
 <!doctype html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#211c25">
-  <meta name="description" content="經典 24 格跑燈小瑪莉。選擇水果、押上幸運積分，手機與電腦都能玩。">
-  <title>小瑪莉 BAR 台｜經典跑燈遊戲</title>
-  <link rel="icon" href="./assets/images/Apple.png" type="image/png">
-  <link rel="stylesheet" href="./css/player.css">
-  <script type="module" src="./js/player.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffff99">
+<meta name="description" content="原版彩虹機台小瑪莉，復古七段數字、跑燈與比大小。手機電腦都能玩。">
+<title>小瑪莉 BAR 台｜復古原版</title>
+<link rel="icon" href="./assets/images/Apple.png">
+<link rel="stylesheet" href="./css/player.css?v=retro2">
+<script type="module" src="./js/player.js?v=retro2"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="./player.html" aria-label="小瑪莉首頁"><span class="brand-icon"><img src="./assets/images/Apple.png" alt=""></span><span>小瑪莉<span class="brand-en">THE LUCKY ARCADE</span></span></a>
-      <nav aria-label="遊戲工具">
-        <button id="sound" class="tool-button" type="button" aria-pressed="true"><span id="sound-icon" aria-hidden="true">♫</span><span id="sound-label">音效開</span></button>
-        <button id="help" class="tool-button" type="button"><span class="help-icon" aria-hidden="true">?</span>玩法</button>
-      </nav>
-    </header>
-
-    <main>
-      <div class="page-heading"><div><p class="eyebrow">FRUIT · LIGHTS · GOOD TIMES</p><h1>經典小瑪莉<span>BAR 台</span></h1></div><span class="edition">24 格經典跑燈</span></div>
-      <div id="storage-warning" class="notice" role="status" hidden></div>
-      <div class="game-layout">
-        <section class="machine" aria-label="小瑪莉遊戲機">
-          <div class="machine-top"><span class="machine-badge">LUCKY MARY</span><span class="machine-tag">每一格，都是新機會</span><span class="power-light" aria-hidden="true"></span></div>
-          <div class="scoreboard">
-            <div class="score-item"><span class="score-label">我的積分 <span>CREDITS</span></span><strong id="credits">1,000</strong></div>
-            <div class="score-item bonus-item"><span class="score-label">本次獎分 <span>BONUS</span></span><strong id="bonus">0</strong></div>
-          </div>
-
-          <div class="board-frame">
-            <div class="board" id="board" aria-label="24 格水果跑燈盤">
-              <div class="board-center">
-                <div class="center-lines" aria-hidden="true"></div>
-                <span class="center-top">GOOD LUCK CLUB</span>
-                <div class="center-art" aria-hidden="true"><span>✦</span><img src="./assets/images/LuckySeven.png" alt=""><img class="center-bar" src="./assets/images/Bar.png" alt=""><img src="./assets/images/Star.png" alt=""><span>✦</span></div>
-                <div class="center-title" id="center-title">好運，轉起來！</div>
-                <p id="center-caption">選好圖案，讓幸運亮起來</p>
-                <div class="draw-number" id="draw-number" hidden aria-label="猜大小開獎數字">0</div>
-                <div class="center-rule"><span>小 <b>0–4</b></span><span class="rule-star">✦</span><span>大 <b>5–9</b></span></div>
-                <span class="center-bottom">SMALL MARY · EST. GOOD TIMES</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="game-message" id="status" role="status" aria-live="polite">點選下方圖案押分，準備開始！</div>
-
-          <section class="betting-area" aria-label="押分操作">
-            <div class="bet-toolbar"><span class="section-label">選擇你的幸運圖案</span><div class="chip-selector" aria-label="每次押分"><button type="button" data-chip="1" aria-pressed="true">＋1</button><button type="button" data-chip="5" aria-pressed="false">＋5</button><button type="button" data-chip="10" aria-pressed="false">＋10</button></div></div>
-            <div class="bet-grid" id="bet-grid"></div>
-            <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong></span><div><button type="button" id="repeat" class="text-button">重押上局</button><span class="separator">/</span><button type="button" id="clear" class="text-button">清除</button></div></div>
-          </section>
-
-          <div class="action-area">
-            <div class="gamble-panel" id="gamble-panel" hidden>
-              <div class="gamble-heading"><span>收下好運，或再挑戰翻倍</span><span id="guess-count">0 / 3 次</span></div>
-              <div class="guess-buttons"><button type="button" id="guess-small">猜小 <span>0–4</span></button><button type="button" id="guess-big">猜大 <span>5–9</span></button></div>
-              <p class="gamble-note">猜錯會失去本次獎分；原有積分不受影響。</p>
-            </div>
-            <button type="button" id="spin" class="primary-button"><span class="spin-mark" aria-hidden="true">✦</span><span id="spin-label">開始跑燈</span><span class="button-hint" id="button-hint">SPIN</span></button>
-            <div class="rescue" id="rescue" hidden><img src="./assets/images/CopperPiggyBank.png" alt="補分小豬"><div><strong>小豬正在準備 60 分</strong><p id="rescue-countdown">30 秒後自動補充，繼續玩！</p></div></div>
-          </div>
-          <div class="machine-bottom" aria-hidden="true"><span>●</span><span>PLAY A LITTLE. SMILE A LOT.</span><span>●</span></div>
-        </section>
-
-        <aside class="sidebar">
-          <section class="welcome-card"><span class="card-kicker">LET THE GOOD TIMES ROLL</span><h2>一點手氣，<br>一整天好心情。</h2><p>熟悉的水果、跳動的燈光。<br>把小時候的快樂，再轉一回。</p><div class="fruit-line" aria-hidden="true"><img src="./assets/images/Apple.png" alt=""><img src="./assets/images/Orange.png" alt=""><img src="./assets/images/Watermelon.png" alt=""></div><span class="welcome-stamp" aria-hidden="true">純粹<br>好玩</span></section>
-          <section class="side-card quick-guide"><div class="card-heading"><h2>第一次玩？</h2><span>HOW TO PLAY</span></div><ol><li><span>01</span><div><strong>選圖案，押積分</strong><p>點一下加分，可同時選多種。</p></div></li><li><span>02</span><div><strong>按開始，追著光跑</strong><p>停中押分圖案，就能獲得獎分。</p></div></li><li><span>03</span><div><strong>收分，或猜大小</strong><p>猜對翻倍，最多挑戰 3 次。</p></div></li></ol><button class="rules-link" id="full-rules" type="button">查看完整規則與倍率 <span aria-hidden="true">＋</span></button></section>
-          <section class="side-card history-card"><div class="card-heading"><h2>最近開獎</h2><span id="round-count">0 局</span></div><ol id="history" class="history-list"><li class="empty-history">你的第一份好運，準備登場。</li></ol></section>
-          <div class="local-note"><span aria-hidden="true">◇</span><p>進度儲存在這台裝置的瀏覽器。<br>純娛樂積分，無儲值或兌現。</p></div>
-        </aside>
-      </div>
-      <footer><span>小瑪莉 BAR 台 <span class="footer-dot">·</span> 用一點時間，玩一點開心。</span><span class="keyboard-tip">快捷鍵：1–8 押分 / 空白鍵開始或收分</span></footer>
-    </main>
-  </div>
-
+<main class="app-shell">
+  <header class="topbar"><h1>小瑪莉 BAR 台</h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="help" type="button">玩法</button></div></header>
+  <div id="storage-warning" class="notice" role="status" hidden></div>
+  <section id="machine" class="machine" aria-label="復古小瑪莉機台">
+    <img class="machine-background" src="./assets/images/Background05.jpg" alt="原版彩虹背景水果機台" draggable="false">
+    <div id="board" class="board" aria-label="24 格水果跑燈盤"></div>
+    <output id="bonus" class="number-display bonus-display" aria-label="本次獎分" aria-live="polite"></output>
+    <output id="credits" class="number-display credits-display" aria-label="目前積分" aria-live="polite"></output>
+    <div id="gamble-panel" class="central-message" hidden><strong id="center-title">比大小，獎分翻倍！</strong><span id="center-caption">Big 5–9　Small 0–4</span><span id="guess-count">0 / 3 次</span></div>
+    <button id="center-big" class="center-choice big-choice" type="button" aria-label="中央 Big 猜大，5 到 9" disabled></button>
+    <button id="center-small" class="center-choice small-choice" type="button" aria-label="中央 Small 猜小，0 到 4" disabled></button>
+    <span id="big-light" class="round-light big-light" aria-hidden="true"></span>
+    <span id="small-light" class="round-light small-light" aria-hidden="true"></span>
+    <output id="draw-number" class="number-display draw-number" aria-label="比大小開獎數字"></output>
+    <div id="bet-grid" class="bet-grid" aria-label="押分圖案"></div>
+    <div id="rescue" class="rescue" hidden><img src="./assets/images/CopperPiggyBank.png" alt="補分小豬"><output id="rescue-digits" class="number-display"></output><span id="rescue-countdown" class="sr-only"></span></div>
+    <button id="guess-big" class="arcade-button button-big" type="button" aria-label="Big 猜大，5 到 9" disabled></button>
+    <button id="guess-small" class="arcade-button button-small" type="button" aria-label="Small 猜小，0 到 4" disabled></button>
+    <button id="spin" class="arcade-button button-spin" type="button" aria-label="Spin 開始跑燈"></button>
+  </section>
+  <div id="status" class="game-message" role="status" aria-live="polite">點選水果押分，再按 Spin 開始！</div>
+  <section class="utility-panel" aria-label="押分設定">
+    <div class="chip-selector" aria-label="每次押分"><span>每次</span><button type="button" data-chip="1" aria-pressed="true">1 分</button><button type="button" data-chip="5" aria-pressed="false">5 分</button><button type="button" data-chip="10" aria-pressed="false">10 分</button><button type="button" id="subtract" aria-pressed="false">減分</button></div>
+    <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong></span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
+  </section>
+  <p class="gamble-note">中獎後按 Big／Small 猜大小，猜對翻倍；<br>猜錯本次獎分歸零，最多 3 次。Score 收分。</p>
+  <details class="history-card"><summary>最近開獎 <span id="round-count">0 局</span></summary><ol id="history"></ol></details>
+  <footer>純娛樂積分 · 自動儲存進度</footer>
+</main>
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading"><div><span class="eyebrow">A LITTLE GUIDE TO GOOD LUCK</span><h2 id="rules-title">小瑪莉遊戲說明</h2></div><button type="button" id="close-rules" aria-label="關閉玩法">✕</button></div>
     <div class="dialog-body">
-      <p>每位玩家從 <strong>1,000 分</strong>開始。選擇每次加 1、5 或 10 分，再點圖案押分；每種最多 99 分，按「−」可逐次減少。按下開始後才扣除本局總押分。</p>
+      <p>每位玩家從 <strong>1,000 分</strong>開始。選擇每次加 1、5 或 10 分，再點圖案押分；每種最多 99 分，切換「減分」後點圖案可減少押分。按下開始後才扣除本局總押分。</p>
       <h3>停中圖案，就按倍率領分</h3><div id="rules-payouts" class="rules-payouts"></div>
       <p>每次在 24 格中等機率抽選一格；<strong>小圖案格一律 ×2</strong>。獎分＝該圖案的押分 × 停格倍率，已扣押分不另行退回。停中未押分圖案則沒有獎分。</p>
       <p><strong>再轉一次：</strong>停中 ONCE MORE 保留本局押分免費再轉；連續停中就繼續再轉，直到停中圖案格。小圖案 ×2 與免費再轉是本網頁版採用的規則。</p>
-      <h3>收分，或挑戰猜大小</h3><p>有獎分時可直接收分；或猜 <strong>小（0～4）</strong>、<strong>大（5～9）</strong>。每個數字機率相同，猜對獎分翻倍，猜錯本次待領獎分歸零。每局最多猜 3 次，成功 3 次後請收分。</p>
+      <h3>收分，或挑戰猜大小</h3><p>有獎分時可直接收分；按底部或中央的 Big／Small 比大小。中央數字滾動後，對應燈號會亮起。可猜 <strong>小（0～4）</strong>、<strong>大（5～9）</strong>。每個數字機率相同，猜對獎分翻倍，猜錯本次待領獎分歸零。每局最多猜 3 次，成功 3 次後請收分。</p>
       <h3>積分用完也能繼續</h3><p>積分歸零且無待領獎分時，小豬倒數 30 秒，自動送上 60 分。若只是本局押分超過餘額，可先減少押分或按「清除」。</p>
       <h3>存檔與操作</h3><p>進度、待領獎分及音效設定儲存在此瀏覽器。重新整理會接續已抽出的結果；不同裝置不共用進度。清除網站資料會重置遊戲。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
       <p class="rules-footnote">所有分數僅供遊戲娛樂，沒有金錢價值。</p>
     </div>
   </dialog>
-  <noscript><div class="noscript">請開啟瀏覽器的 JavaScript 才能遊玩小瑪莉。</div></noscript>
+<noscript>請開啟 JavaScript 才能遊玩小瑪莉。</noscript>
 </body>
 </html>

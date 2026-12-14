@@ -24,7 +24,7 @@ const integer = (n, max = 1e12) => Number.isSafeInteger(n) && n >= 0 && n <= max
 export const totalBet = state => state.bets.reduce((sum, n) => sum + n, 0);
 export function initialState() {
   return { version: 1, credits: 1000, bets: blankBets(), previousBets: blankBets(),
-    bonus: 0, guesses: 0, round: 0, pending: null, history: [], sound: true, rescueAt: null };
+    bonus: 0, guesses: 0, lastGuess: null, round: 0, pending: null, history: [], sound: true, rescueAt: null };
 }
 export function restoreState(raw) {
   try {
@@ -41,6 +41,8 @@ export function restoreState(raw) {
       typeof h.label === 'string' && h.label.length < 60 && integer(h.win) && integer(h.bet));
     return { version: 1, credits: s.credits, bets: [...s.bets], previousBets: [...s.previousBets],
       bonus: s.bonus, guesses: s.guesses, round: s.round,
+      lastGuess: s.lastGuess && integer(s.lastGuess.number, 9) && ['big', 'small'].includes(s.lastGuess.choice) && typeof s.lastGuess.won === 'boolean'
+        ? { number: s.lastGuess.number, choice: s.lastGuess.choice, won: s.lastGuess.won } : null,
       pending: s.pending ? { ...s.pending, bets: [...s.pending.bets] } : null,
       history, sound: s.sound !== false, rescueAt: s.rescueAt };
   } catch { return null; }
@@ -78,7 +80,7 @@ export function startSpin(s, rng = randomInt, id = globalThis.crypto.randomUUID(
   const cost = totalBet(s);
   if (!cost) throw new Error('先選一個喜歡的圖案押分');
   if (cost > s.credits) throw new Error('積分不足，請減少押分');
-  s.credits -= cost; s.round++; s.guesses = 0; s.rescueAt = null;
+  s.credits -= cost; s.round++; s.guesses = 0; s.lastGuess = null; s.rescueAt = null;
   s.previousBets = [...s.bets];
   s.pending = { id, index: rng(24), bets: [...s.bets], step: 0 };
   return s;
@@ -104,7 +106,7 @@ export function settleSpin(s, expectedId, expectedStep, rng = randomInt) {
 export function collect(s) {
   if (s.pending || !s.bonus) throw new Error('目前沒有待領獎分');
   const amount = s.bonus;
-  s.credits += amount; s.bonus = 0; s.guesses = 0;
+  s.credits += amount; s.bonus = 0; s.guesses = 0; s.lastGuess = null;
   return { state: s, amount };
 }
 export function guess(s, choice, rng = randomInt) {
@@ -113,6 +115,7 @@ export function guess(s, choice, rng = randomInt) {
   const number = rng(10);
   const won = (number >= 5 ? 'big' : 'small') === choice;
   s.guesses++; s.bonus = won ? s.bonus * 2 : 0;
+  s.lastGuess = { number, choice, won };
   return { state: s, number, won };
 }
 export function updateRescue(s, now = Date.now()) {

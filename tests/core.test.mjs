@@ -71,6 +71,20 @@ test('failed guess loses only the pending bonus', () => {
   const s = wonState(); guess(s, 'small', () => 5);
   assert.equal(s.bonus, 0); assert.equal(s.credits, 990); assert.throws(() => guess(s, 'big'));
 });
+test('central guess number and winning side survive reload and clear on collection', () => {
+  let s = wonState(); guess(s, 'big', () => 6);
+  s = restoreState(JSON.stringify(s));
+  assert.deepEqual(s.lastGuess, { number: 6, choice: 'big', won: true });
+  assert.equal(s.bonus, 2000);
+  collect(s); assert.equal(s.lastGuess, null);
+  startSpin(s, () => 3, 'next'); assert.equal(s.lastGuess, null);
+});
+test('legacy saves retain credits and bonus when no guess display was stored', () => {
+  const old = wonState(); delete old.lastGuess;
+  const restored = restoreState(JSON.stringify(old));
+  assert.equal(restored.credits, 990); assert.equal(restored.bonus, 1000);
+  assert.equal(restored.lastGuess, null);
+});
 test('three guesses maximum, recover guess count on reload, then collect', () => {
   let s = wonState(); guess(s, 'big', () => 8);
   s = restoreState(JSON.stringify(s)); assert.equal(s.guesses, 1);

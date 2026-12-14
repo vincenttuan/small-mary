@@ -1,5 +1,5 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js';
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro2';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -7,6 +7,8 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let state = initialState();
 let chip = 1;
+let subtract = false;
+let guessPreviewBonus = null;
 let activeIndex = -1;
 let animating = false;
 let actionBusy = false;
@@ -85,32 +87,59 @@ function boardPosition(index) {
   if (index < 19) return [7, 19 - index];
   return [25 - index, 1];
 }
+const lamps = [];
 const cells = BOARD.map((cell, i) => {
   const el = document.createElement('div');
   el.className = `cell${cell.small ? ' small' : ''}${cell.id === 'again' ? ' again' : ''}`;
   el.dataset.index = i;
   const [row, col] = boardPosition(i);
-  el.style.gridRow = row;
-  el.style.gridColumn = col;
+  el.style.top = `${(row - 1) * 100 / 7}%`;
+  el.style.left = `${(col - 1) * 100 / 7}%`;
   if (cell.id === 'again') {
-    el.innerHTML = '<span class="again-icon" aria-hidden="true">↻</span><span class="again-label">再轉<br>一次</span>';
     el.setAttribute('aria-label', '免費再轉一次');
   } else {
     const symbol = SYMBOLS.find(s => s.id === cell.id);
     const multiplier = cell.small ? 2 : symbol.multiplier;
-    el.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt=""><span class="cell-multiplier">×${multiplier}</span>`;
     el.setAttribute('aria-label', `${cell.small ? '小' : ''}${symbol.name}，${multiplier} 倍`);
   }
   $('board').append(el);
+  const lamp = document.createElement('span');
+  lamp.className = 'square-light';
+  const positions = [72, 102, 171, 240, 309, 378, 408];
+  lamp.style.left = `${(positions[col - 1] - 12) / 480 * 100}%`;
+  lamp.style.top = `${(positions[row - 1] - 12) / 480 * 100}%`;
+  lamp.setAttribute('aria-hidden', 'true');
+  $('board').append(lamp); lamps.push(lamp);
   return el;
 });
+
+function digits(element, value, minimum = 1, label = '') {
+  const text = String(Math.max(0, Math.floor(value)));
+  const key = `${text}:${minimum}:${label}`;
+  if (element.dataset.display === key) return;
+  element.dataset.display = key;
+  element.dataset.value = text;
+  element.setAttribute('aria-label', `${label}${text}`);
+  const frames = text.padStart(minimum, ' ').split('');
+  element.replaceChildren(...frames.map(char => {
+    const span = document.createElement('span');
+    span.className = 'digit'; span.setAttribute('aria-hidden', 'true');
+    span.style.setProperty('--digit-position', `${char === ' ' ? 100 : Number(char) * 10}%`);
+    return span;
+  }));
+}
+
+function showGuessNumber(number, illuminate = false) {
+  digits($('draw-number'), number, 1, '比大小開獎數字 ');
+  $('big-light').classList.toggle('on', illuminate && number >= 5);
+  $('small-light').classList.toggle('on', illuminate && number < 5);
+}
 
 const betCards = SYMBOLS.map((symbol, i) => {
   const el = document.createElement('div');
   el.className = 'bet-card';
-  el.innerHTML = `<button type="button" class="bet-add" data-symbol="${symbol.id}"><span class="bet-multiplier">×${symbol.multiplier}</span><img src="./assets/images/${symbol.file}.png" alt=""><span class="bet-name">${symbol.name}</span></button><div class="bet-value"><button type="button" class="bet-minus" aria-label="減少${symbol.name}押分">−</button><output aria-label="${symbol.name}押分">0</output></div>`;
-  el.querySelector('.bet-add').addEventListener('click', () => act(() => change(s => setBet(s, i, chip))));
-  el.querySelector('.bet-minus').addEventListener('click', () => act(() => change(s => setBet(s, i, -Math.min(chip, s.bets[i])))));
+  el.innerHTML = `<button type="button" class="bet-add" data-symbol="${symbol.id}" aria-label="${symbol.name}押分"></button><div class="bet-value"><output class="number-display" aria-label="${symbol.name}押分"></output></div>`;
+  el.querySelector('.bet-add').addEventListener('click', () => act(() => change(s => setBet(s, i, subtract ? -Math.min(chip, s.bets[i]) : chip))));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
   payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>×${symbol.multiplier}</strong>`;
@@ -122,11 +151,12 @@ function message(text, type = '') { $('status').textContent = text; $('status').
 function center(title, caption) { $('center-title').textContent = title; $('center-caption').textContent = caption; }
 function highlight(index, winner = false) {
   cells.forEach((el, i) => { el.classList.toggle('active', i === index); el.classList.toggle('winner', i === index && winner); });
+  lamps.forEach((el, i) => el.classList.toggle('on', i === index));
   activeIndex = index;
 }
 function render() {
-  $('credits').textContent = format(state.credits);
-  $('bonus').textContent = format(state.bonus);
+  digits($('credits'), state.credits, 7, '目前積分 ');
+  digits($('bonus'), guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
   $('total-bet').textContent = totalBet(state);
   $('sound').setAttribute('aria-pressed', String(state.sound));
   $('sound-label').textContent = state.sound ? '音效開' : '音效關';
@@ -134,27 +164,30 @@ function render() {
   const locked = !!state.pending || !!state.bonus || animating || actionBusy;
   betCards.forEach((card, i) => {
     card.classList.toggle('selected', state.bets[i] > 0);
-    card.querySelector('output').value = state.bets[i];
+    digits(card.querySelector('output'), state.bets[i], 2, `${SYMBOLS[i].name}押分 `);
     const add = card.querySelector('.bet-add');
     add.disabled = locked;
-    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 分，增加 ${chip} 分`);
-    card.querySelector('.bet-minus').disabled = locked || state.bets[i] === 0;
+    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 分，${subtract ? '減少' : '增加'} ${chip} 分`);
   });
   document.querySelectorAll('[data-chip]').forEach(button => {
     button.setAttribute('aria-pressed', String(Number(button.dataset.chip) === chip));
     button.disabled = locked;
   });
   $('clear').disabled = locked || !totalBet(state);
+  $('subtract').disabled = locked;
+  $('subtract').setAttribute('aria-pressed', String(subtract));
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
   $('spin').disabled = !!state.pending || animating || actionBusy || (!state.credits && !state.bonus);
   $('spin').classList.toggle('collect', !!state.bonus);
-  $('spin-label').textContent = state.pending || animating ? '好運跑燈中…' : state.bonus ? `收下 ${format(state.bonus)} 分` : '開始跑燈';
-  $('button-hint').textContent = state.bonus ? 'COLLECT' : 'SPIN';
-  $('gamble-panel').hidden = !state.bonus || !!state.pending || animating;
+  $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
+  $('gamble-panel').hidden = (!state.bonus && !state.lastGuess && guessPreviewBonus === null) || !!state.pending || animating;
   $('guess-count').textContent = `${state.guesses} / 3 次`;
   $('guess-small').disabled = $('guess-big').disabled = !state.bonus || state.guesses >= 3 || actionBusy || animating;
+  $('center-big').disabled = $('center-small').disabled = $('guess-big').disabled;
+  $('machine').classList.toggle('can-guess', !$('guess-big').disabled && !state.lastGuess);
+  if (guessPreviewBonus === null) showGuessNumber(state.lastGuess?.number ?? 0, !!state.lastGuess);
   $('rescue').hidden = state.rescueAt === null;
-  if (state.rescueAt !== null) $('rescue-countdown').textContent = `${Math.max(0, Math.ceil((state.rescueAt - Date.now()) / 1000))} 秒後自動補充，繼續玩！`;
+  if (state.rescueAt !== null) renderRescue();
   $('round-count').textContent = `${state.round} 局`;
   const list = $('history'); list.replaceChildren();
   if (!state.history.length) {
@@ -182,6 +215,11 @@ document.querySelectorAll('[data-chip]').forEach(button => button.addEventListen
   if (state.pending || state.bonus || actionBusy || animating) return;
   chip = Number(button.dataset.chip); playSound('Click'); render();
 }));
+$('subtract').addEventListener('click', () => {
+  if (state.pending || state.bonus || actionBusy || animating) return;
+  subtract = !subtract; render();
+  message(subtract ? '減分模式：點選水果減少押分。' : '加分模式：點選水果增加押分。');
+});
 $('clear').addEventListener('click', () => act(async () => { await change(clearBets); message('押分已清除，重新選擇幸運圖案。'); }));
 $('repeat').addEventListener('click', () => act(async () => { await change(repeatBets); message('已放好上局押分，準備開始！'); }));
 $('sound').addEventListener('click', async () => {
@@ -212,7 +250,7 @@ async function animatePending() {
   try {
     while (state.pending) {
       const pending = { ...state.pending };
-      $('draw-number').hidden = true;
+      showGuessNumber(0);
       center(pending.step ? '好運，再來一次！' : '幸運正在路上', pending.step ? '免費再轉，保留本局押分' : '跟著光，等一個好結果');
       message(pending.step ? 'ONCE MORE！本次免費再轉，不再扣分。' : '跑燈中，祝你好運！');
       await animateTo(pending.index);
@@ -221,8 +259,8 @@ async function animatePending() {
       if (result.kind === 'again') { playSound('Bingo'); await sleep(reducedMotion.matches ? 120 : 650); continue; }
       highlight(pending.index, result.kind === 'win');
       if (result.kind === 'win') {
-        playSound('Bingo'); center(`好手氣！＋${format(result.win)}`, result.label);
-        message(`中了 ${result.label}！收下獎分，或挑戰猜大小。`, 'success');
+        playSound('Bingo'); center('比大小，獎分翻倍！', `贏得 ${format(result.win)} 分`);
+        message(`中了 ${result.label}！按 Big／Small 比大小，或按 Score 收分。`, 'success');
       } else {
         playSound('NoBingo'); center('下一圈，好運見', result.label);
         message(`停在${result.label}，這次沒有押中，再試試手氣！`);
@@ -239,7 +277,7 @@ $('spin').addEventListener('click', async () => {
     if (state.bonus) {
       const { amount } = await change(collect);
       playSound('Bingo'); highlight(activeIndex);
-      $('draw-number').hidden = true;
+      showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
       message(`已收下 ${format(amount)} 分！選好圖案，再來一局。`, 'success');
     } else { await change(s => startSpin(s)); }
@@ -249,12 +287,30 @@ $('spin').addEventListener('click', async () => {
 
 async function onGuess(choice) {
   await act(async () => {
-    const result = await change(s => guess(s, choice));
-    $('draw-number').hidden = false;
-    $('draw-number').textContent = result.number;
+    guessPreviewBonus = state.bonus;
+    $('machine').classList.add('is-guessing');
+    let result;
+    try {
+      result = await change(s => guess(s, choice));
+      center(choice === 'big' ? '你選了 Big 大' : '你選了 Small 小', '比大小開獎中…');
+      message('中央數字開獎中…');
+      if (!reducedMotion.matches && !document.hidden) {
+        for (let i = 0; i < 14; i++) {
+          showGuessNumber(i % 10, true);
+          if (i % 4 === 0) playSound('Ding');
+          await sleep(45 + i * 5);
+          if (document.hidden) break;
+        }
+      }
+    } finally {
+      guessPreviewBonus = null;
+      $('machine').classList.remove('is-guessing');
+      render();
+    }
+    showGuessNumber(result.number, true);
     if (result.won) {
       playSound('Bingo'); center('猜中了！獎分翻倍', `開出 ${result.number >= 5 ? '大' : '小'}`);
-      message(state.guesses >= 3 ? `連過三關！請收下 ${format(state.bonus)} 分。` : `猜中！目前獎分 ${format(state.bonus)}，可收分或再挑戰。`, 'success');
+      message(state.guesses >= 3 ? `連過三關！按 Score 收下 ${format(state.bonus)} 分。` : `猜中！獎分翻倍為 ${format(state.bonus)}，可再比大小或按 Score 收分。`, 'success');
     } else {
       playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
       message('猜錯了，本次獎分歸零；原有積分不受影響。');
@@ -264,8 +320,10 @@ async function onGuess(choice) {
 }
 $('guess-small').addEventListener('click', () => onGuess('small'));
 $('guess-big').addEventListener('click', () => onGuess('big'));
+$('center-small').addEventListener('click', () => onGuess('small'));
+$('center-big').addEventListener('click', () => onGuess('big'));
 
-for (const id of ['help', 'full-rules']) $(id).addEventListener('click', () => $('rules-dialog').showModal());
+$('help').addEventListener('click', () => $('rules-dialog').showModal());
 $('close-rules').addEventListener('click', () => $('rules-dialog').close());
 $('rules-dialog').addEventListener('click', event => {
   if (event.target === $('rules-dialog')) {
@@ -301,16 +359,23 @@ updateRescue(state);
 saveState();
 render();
 if (state.bonus) {
-  center('你的好運，還在這裡', `${format(state.bonus)} 分等你收下`);
-  message('已恢復上次待領獎分，可直接收分或繼續猜大小。', 'success');
+  center('比大小，獎分翻倍！', `${format(state.bonus)} 分等你收下`);
+  message('已恢復待領獎分：按 Big／Small 比大小，或按 Score 收分。', 'success');
+} else if (state.lastGuess) {
+  center('差一點，下次再來', '本次獎分歸零');
 }
 if (state.pending) animatePending();
+function renderRescue() {
+  const remaining = Math.max(0, Math.ceil((state.rescueAt - Date.now()) / 1000));
+  digits($('rescue-digits'), remaining, 2, '補分倒數 ');
+  $('rescue-countdown').textContent = `${remaining} 秒後自動補充 60 分`;
+}
 setInterval(async () => {
   if (document.hidden || actionBusy) return;
   if (state.rescueAt !== null && Date.now() >= state.rescueAt) {
     const granted = await change(s => updateRescue(s));
     if (granted) { message('小豬送來 60 分！選個圖案，再轉一回。', 'success'); playSound('Ding'); }
   } else if (state.rescueAt !== null) {
-    $('rescue-countdown').textContent = `${Math.max(0, Math.ceil((state.rescueAt - Date.now()) / 1000))} 秒後自動補充，繼續玩！`;
+    renderRescue();
   }
 }, 1000);
