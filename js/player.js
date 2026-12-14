@@ -162,8 +162,10 @@ function digits(element, value, minimum = 1, label = '') {
 }
 
 function showGuessNumber(number, illuminate = false) {
-  $('big-light').classList.toggle('on', illuminate && number >= 5);
-  $('small-light').classList.toggle('on', illuminate && number < 5);
+  const big = illuminate && number >= 5;
+  const small = illuminate && number < 5;
+  $('big-light').classList.toggle('on', big);
+  $('small-light').classList.toggle('on', small);
 }
 
 const betNotes = ['Do', 'Re', 'Mi', 'Fa', 'So', 'La', 'Si', 'uDo'];
@@ -214,7 +216,7 @@ function render() {
   $('guess-small').disabled = $('guess-big').disabled = !state.bonus || actionBusy || animating;
   $('center-big').disabled = $('center-small').disabled = $('guess-big').disabled;
   $('machine').classList.toggle('can-guess', !$('guess-big').disabled && !state.lastGuess);
-  if (guessPreviewBonus === null) showGuessNumber(state.bonus ? state.lastGuess?.number ?? 0 : 0, !!state.bonus && !!state.lastGuess);
+  if (guessPreviewBonus === null) showGuessNumber(state.lastGuess?.number ?? 0, !!state.lastGuess);
   $('rescue').hidden = state.rescueAt === null;
   if (state.rescueAt !== null) renderRescue();
   $('round-count').textContent = `${state.round} 局`;
@@ -317,8 +319,8 @@ async function onGuess(choice) {
       message('比大小開獎中…');
       if (!reducedMotion.matches && !document.hidden) {
         for (let i = 0; i < 14; i++) {
-          showGuessNumber(i % 10, true);
-          await sleep(45 + i * 5);
+          showGuessNumber(i % 2 === 0 ? 9 : 0, true);
+          await sleep(120 + i * 10);
           if (document.hidden) break;
         }
       }
