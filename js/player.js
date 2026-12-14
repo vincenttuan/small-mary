@@ -168,11 +168,13 @@ function showGuessNumber(number, illuminate = false) {
   $('small-light').classList.toggle('on', illuminate && number < 5);
 }
 
+const betNotes = ['Do', 'Re', 'Mi', 'Fa', 'So', 'La', 'Si', 'uDo'];
 const betCards = SYMBOLS.map((symbol, i) => {
   const el = document.createElement('div');
   el.className = 'bet-card';
   el.innerHTML = `<button type="button" class="bet-add" data-symbol="${symbol.id}" aria-label="${symbol.name}押分"></button><div class="bet-value"><output class="number-display" aria-label="${symbol.name}押分"></output></div>`;
-  el.querySelector('.bet-add').addEventListener('click', () => act(() => change(s => setBet(s, i, subtract ? -Math.min(chip, s.bets[i]) : chip))));
+  el.querySelector('.bet-add').addEventListener('click', () => act(
+    () => change(s => setBet(s, i, subtract ? -Math.min(chip, s.bets[i]) : chip)), betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
   payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>大 ×${symbol.multiplier}</strong><strong>小 ×${symbol.smallMultiplier}</strong>`;
@@ -238,10 +240,10 @@ function render() {
   if (run) run.muted = !state.sound || document.hidden;
 }
 
-async function act(action, click = true) {
+async function act(action, sound = 'Click') {
   if (actionBusy || animating) return;
   actionBusy = true;
-  if (click) playSound('Click');
+  if (sound) playSound(sound);
   render();
   try { await action(); }
   catch (error) { message(error.message || '這次操作未完成，請再試一次。', 'error'); }
@@ -390,6 +392,7 @@ window.addEventListener('pageshow', event => {
 });
 
 getSound('Run');
+betNotes.forEach(getSound);
 state = readState();
 updateRescue(state);
 saveState();
