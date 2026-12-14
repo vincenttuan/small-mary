@@ -122,18 +122,38 @@ test('legacy saves retain credits and bonus when no guess display was stored', (
   assert.equal(restored.credits, 990); assert.equal(restored.bonus, 1000);
   assert.equal(restored.lastGuess, null);
 });
-test('cumulative multiplier advances from 1 to 9, persists and remains capped on further guesses', () => {
+test('each multiplier applies to the current bonus, persists, and continues multiplying by nine', () => {
   let s = wonState();
+  let expectedBonus = s.bonus;
   assert.equal(guessMultiplier(s), 1);
   for (let i = 1; i <= 12; i++) {
     const choice = i % 2 ? 'big' : 'small';
-    guess(s, choice, () => choice === 'big' ? 8 : 2);
+    const result = guess(s, choice, () => choice === 'big' ? 8 : 2);
+    assert.equal(result.previousBonus, expectedBonus);
+    expectedBonus *= Math.min(i + 1, 9);
     s = restoreState(JSON.stringify(s));
-    assert.equal(s.guesses, i); assert.equal(s.bonus, 1000 * Math.min(i + 1, 9));
+    assert.equal(s.guesses, i); assert.equal(s.bonus, expectedBonus);
     assert.equal(guessMultiplier(s), Math.min(i + 1, 9)); assert.equal(s.guessBase, 1000);
   }
-  collect(s); assert.equal(s.credits, 9990); assert.equal(s.guesses, 0);
+  collect(s); assert.equal(s.credits, 990 + expectedBonus); assert.equal(s.guesses, 0);
   assert.equal(guessMultiplier(s), 1); assert.equal(s.guessBase, 0);
+});
+
+test('current bonus grows as 10 to 20 to 60 to 240, without changing retained bets', () => {
+  const s = wonState(); s.bonus = s.guessBase = 10;
+  const bets = [...s.bets];
+  for (const expected of [20, 60, 240]) {
+    guess(s, 'big', () => 5); assert.equal(s.bonus, expected);
+    assert.deepEqual(s.bets, bets);
+  }
+});
+
+test('an unsafe multiplication preserves the bonus and still permits collection', () => {
+  const s = wonState(); s.bonus = s.guessBase = Math.floor(Number.MAX_SAFE_INTEGER / 2);
+  const before = structuredClone(s);
+  assert.throws(() => guess(s, 'big', () => 5), /Score/);
+  assert.deepEqual(s, before); assert.ok(restoreState(JSON.stringify(s)));
+  collect(s); assert.ok(Number.isSafeInteger(s.credits));
 });
 
 test('old doubling saves keep their full bonus as the new multiplier base', () => {

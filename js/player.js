@@ -1,5 +1,5 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro15';
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro16';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 
 const $ = id => document.getElementById(id);
@@ -192,7 +192,7 @@ function highlight(index, winner = false) {
 function render() {
   digits($('credits'), state.credits, 7, '目前積分 ');
   digits($('bonus'), guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
-  digits($('draw-number'), guessPreviewMultiplier ?? guessMultiplier(state), 1, '本局獎分倍率 ×');
+  digits($('draw-number'), guessPreviewMultiplier ?? guessMultiplier(state), 1, '本局獎分倍率 ');
   $('total-bet').textContent = totalBet(state);
   $('sound').setAttribute('aria-pressed', String(state.sound));
   $('sound-label').textContent = state.sound ? '音效開' : '音效關';
@@ -349,7 +349,7 @@ async function onGuess(choice) {
     showGuessNumber(result.number, true);
     if (result.won) {
       center(`猜中了！倍率 ×${result.multiplier}`, `開出 ${result.number}（${result.number >= 5 ? '大' : '小'}）`);
-      message(`開出 ${result.number}，猜中！原始獎分 ×${result.multiplier}＝${format(state.bonus)} 分，可繼續比大小或按 Score 收分。`, 'success');
+      message(`開出 ${result.number}，猜中！Bonus ${format(result.previousBonus)} × ${result.multiplier}＝${format(state.bonus)} 分，可繼續比大小或按 Score 收分。`, 'success');
     } else {
       stopSounds(); playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
       message(`開出 ${result.number}，猜錯了，本次獎分歸零。押分已保留，可按 Spin 開始下一輪。`);

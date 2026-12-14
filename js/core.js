@@ -25,7 +25,7 @@ export function slotMultiplier(cell) {
 }
 export const STORAGE_KEY = 'small-mary:v1';
 const blankBets = () => Array(8).fill(0);
-const integer = (n, max = 1e12) => Number.isSafeInteger(n) && n >= 0 && n <= max;
+const integer = (n, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 export const totalBet = state => state.bets.reduce((sum, n) => sum + n, 0);
 export const guessMultiplier = state => state.bonus ? Math.min(state.guesses + 1, 9) : 1;
 export function initialState() {
@@ -120,13 +120,16 @@ export function collect(s) {
 export function guess(s, choice, rng = randomInt) {
   if (s.pending || !s.bonus) throw new Error('目前無法猜大小');
   if (!['big', 'small'].includes(choice)) throw new Error('請選擇大或小');
+  const multiplier = Math.min(s.guesses + 2, 9);
+  const nextBonus = s.bonus * multiplier;
+  if (!integer(nextBonus) || !integer(s.credits + nextBonus)) throw new Error('獎分已達精確計分上限，請先按 Score 收分');
+  const previousBonus = s.bonus;
   const number = rng(10);
   const won = (number >= 5 ? 'big' : 'small') === choice;
-  const base = s.guessBase || s.bonus;
-  s.guesses++; s.bonus = won ? base * Math.min(s.guesses + 1, 9) : 0;
-  s.guessBase = won ? base : 0;
+  s.guesses++; s.bonus = won ? nextBonus : 0;
+  s.guessBase = won ? s.guessBase || previousBonus : 0;
   s.lastGuess = { number, choice, won };
-  return { state: s, number, won, multiplier: guessMultiplier(s) };
+  return { state: s, number, won, multiplier: guessMultiplier(s), previousBonus };
 }
 export function updateRescue(s, now = Date.now()) {
   if (s.credits || s.bonus || s.pending) { s.rescueAt = null; return false; }
