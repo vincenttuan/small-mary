@@ -64,4 +64,4 @@ LocalStorage 儲存進度、待領獎分、補分截止時間與音效設定。�
 
 `assets/images`、`assets/sounds` 來自使用者提供的壓縮檔，保留原檔。其權利歸原權利人所有，本專案不另授予這些素材的授權。
 
-按鈕去背素材：assets/images/ButtonBig-transparent.png、ButtonSmall-transparent.png、ButtonSpin-transparent.png。使用內建 imagegen 編輯，原始圖片保留。提示要求：移除銀色底座、邊框及矩形背景，僅保留原文字、黑色描邊與各狀態顏色；輸出透明 PNG，保留等寬圖集排列。輔助按鈕也採透明底色，押分選中狀態以邊線與底線表示。
+按鈕去背素材：assets/images/ButtonBig-3d.png、ButtonSmall-3d.png、ButtonSpin-3d.png。使用內建 imagegen 編輯，原始圖片保留。提示要求：只移除實體按鈕外側背景，保留原版銀色底座、立體斜邊、陰影、文字及各狀態顏色；輸出透明 PNG，保留等寬圖集排列。輔助按鈕也採透明底色，押分選中狀態以邊線與底線表示。
