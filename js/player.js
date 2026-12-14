@@ -212,7 +212,8 @@ function render() {
   $('subtract').disabled = locked;
   $('subtract').setAttribute('aria-pressed', String(subtract));
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
-  $('spin').disabled = !!state.pending || animating || actionBusy || (!state.credits && !state.bonus);
+  const canAffordBet = totalBet(state) > 0 && totalBet(state) <= state.credits;
+  $('spin').disabled = !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
   $('spin').classList.toggle('collect', !!state.bonus);
   $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
   $('gamble-panel').hidden = (!state.bonus && !state.lastGuess && guessPreviewBonus === null) || !!state.pending || animating;
