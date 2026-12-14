@@ -120,12 +120,24 @@ test('legacy saves retain credits and bonus when no guess display was stored', (
   assert.equal(restored.credits, 990); assert.equal(restored.bonus, 1000);
   assert.equal(restored.lastGuess, null);
 });
-test('three guesses maximum, recover guess count on reload, then collect', () => {
-  let s = wonState(); guess(s, 'big', () => 8);
-  s = restoreState(JSON.stringify(s)); assert.equal(s.guesses, 1);
-  guess(s, 'big', () => 8); guess(s, 'big', () => 8);
-  assert.throws(() => guess(s, 'big')); assert.equal(s.bonus, 8000);
-  collect(s); assert.equal(s.credits, 8990);
+test('guesses continue beyond three, survive every reload, and can be collected', () => {
+  let s = wonState();
+  for (let i = 1; i <= 12; i++) {
+    const choice = i % 2 ? 'big' : 'small';
+    guess(s, choice, () => choice === 'big' ? 8 : 2);
+    s = restoreState(JSON.stringify(s));
+    assert.equal(s.guesses, i); assert.equal(s.bonus, 1000 * 2 ** i);
+  }
+  collect(s); assert.equal(s.credits, 4096990); assert.equal(s.guesses, 0);
+});
+
+test('a loss after more than three guesses still returns to betting', () => {
+  const s = wonState();
+  for (let i = 0; i < 5; i++) guess(s, 'big', () => 8);
+  guess(s, 'small', () => 9);
+  assert.equal(s.bonus, 0); assert.equal(s.credits, 990);
+  setBet(s, 0, 1); startSpin(s, () => 3, 'after-guesses');
+  assert.equal(s.guesses, 0); assert.equal(s.lastGuess, null);
 });
 test('rescue deadline survives refresh and grants 60 credits only once', () => {
   let s = initialState(); s.credits = 0; updateRescue(s, 1000);
@@ -141,7 +153,7 @@ test('rescue never grants credits during a spin or before collecting', () => {
 test('malformed saves are rejected without evaluating their content', () => {
   assert.equal(restoreState('{broken'), null);
   for (const mutation of [s => s.credits = -1, s => s.bets = [], s => s.bonus = Infinity,
-    s => s.guesses = 4, s => s.pending = { id: 'x', step: 0, index: 24, bets: Array(8).fill(1) },
+    s => s.guesses = -1, s => s.guesses = 1.5, s => s.pending = { id: 'x', step: 0, index: 24, bets: Array(8).fill(1) },
     s => s.rescueAt = 'bad']) {
     const s = initialState(); mutation(s); assert.equal(restoreState(s), null);
   }

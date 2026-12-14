@@ -36,7 +36,7 @@ export function restoreState(raw) {
     const s = typeof raw === 'string' ? JSON.parse(raw) : raw;
     const validBets = v => Array.isArray(v) && v.length === 8 && v.every(n => integer(n, 99));
     if (!s || s.version !== 1 || !integer(s.credits) || !integer(s.bonus) ||
-      !integer(s.round) || !integer(s.guesses, 3) || !validBets(s.bets) || !validBets(s.previousBets)) return null;
+      !integer(s.round) || !integer(s.guesses) || !validBets(s.bets) || !validBets(s.previousBets)) return null;
     if (s.pending && (!integer(s.pending.index, 23) || !integer(s.pending.step) ||
       !validBets(s.pending.bets) || s.pending.bets.every(n => n === 0) ||
       typeof s.pending.id !== 'string' || s.pending.id.length > 100 || s.bonus !== 0)) return null;
@@ -115,7 +115,7 @@ export function collect(s) {
   return { state: s, amount };
 }
 export function guess(s, choice, rng = randomInt) {
-  if (s.pending || !s.bonus || s.guesses >= 3) throw new Error('目前無法猜大小');
+  if (s.pending || !s.bonus) throw new Error('目前無法猜大小');
   if (!['big', 'small'].includes(choice)) throw new Error('請選擇大或小');
   const number = rng(10);
   const won = (number >= 5 ? 'big' : 'small') === choice;

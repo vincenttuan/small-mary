@@ -1,5 +1,5 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro5';
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro14';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 
 const $ = id => document.getElementById(id);
@@ -103,7 +103,7 @@ function stopSounds({ keepRun = false } = {}) {
   }
 }
 function syncWinReminder() {
-  const awaitingGuess = state.bonus > 0 && state.guesses < 3 && !state.pending;
+  const awaitingGuess = state.bonus > 0 && !state.pending;
   const shouldPlay = state.sound && !document.hidden && (awaitingGuess || reminderDuringGuess);
   const sound = audio.get('Bingo2B');
   if (!shouldPlay) {
@@ -217,8 +217,8 @@ function render() {
   $('spin').classList.toggle('collect', !!state.bonus);
   $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
   $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating;
-  $('guess-count').textContent = `${state.bonus ? state.guesses : 0} / 3 次`;
-  $('guess-small').disabled = $('guess-big').disabled = !state.bonus || state.guesses >= 3 || actionBusy || animating;
+  $('guess-count').textContent = `已猜 ${state.bonus ? state.guesses : 0} 次 · 可繼續挑戰`;
+  $('guess-small').disabled = $('guess-big').disabled = !state.bonus || actionBusy || animating;
   $('center-big').disabled = $('center-small').disabled = $('guess-big').disabled;
   $('machine').classList.toggle('can-guess', !$('guess-big').disabled && !state.lastGuess);
   if (guessPreviewBonus === null) showGuessNumber(state.bonus ? state.lastGuess?.number ?? 0 : 0, !!state.bonus && !!state.lastGuess);
@@ -323,7 +323,7 @@ $('spin').addEventListener('click', async () => {
 async function onGuess(choice) {
   await act(async () => {
     guessPreviewBonus = state.bonus;
-    reminderDuringGuess = state.bonus > 0 && state.guesses < 3 && !state.pending;
+    reminderDuringGuess = state.bonus > 0 && !state.pending;
     $('machine').classList.add('is-guessing');
     let result;
     try {
@@ -346,7 +346,7 @@ async function onGuess(choice) {
     showGuessNumber(result.number, true);
     if (result.won) {
       center('猜中了！獎分翻倍', `開出 ${result.number >= 5 ? '大' : '小'}`);
-      message(state.guesses >= 3 ? `連過三關！按 Score 收下 ${format(state.bonus)} 分。` : `猜中！獎分翻倍為 ${format(state.bonus)}，可再比大小或按 Score 收分。`, 'success');
+      message(`猜中！獎分翻倍為 ${format(state.bonus)}，可再比大小或按 Score 收分。`, 'success');
     } else {
       stopSounds(); playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
       message(`開出 ${result.number}，猜錯了，本次獎分歸零。請重新押分，開始下一輪。`);
