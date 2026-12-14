@@ -1,5 +1,5 @@
 import { connectAccount } from './account.js?v=retro21';
-import { isLineBrowser, externalGameUrl, chromeGameUrl } from './external-browser.js?v=retro21';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
@@ -28,7 +28,15 @@ export async function bootAccountUI(callbacks) {
   });
   if (isLineBrowser(navigator.userAgent)) {
     $('login').hidden = true; $('browser-help').open = true;
-    $('login-intro').textContent = '請先用外部 Chrome 開啟，再登入 Google。若未安裝 Chrome，也可使用外部 Safari 或預設瀏覽器。';
+    let handedOff = document.hidden;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) handedOff = true;
+    });
+    const requested = openChromeFromLine({ userAgent: navigator.userAgent, href: location.href,
+      navigate: url => location.replace(url), isHidden: () => handedOff || document.hidden });
+    $('login-intro').textContent = requested
+      ? '正在嘗試用外部 Chrome 開啟。若沒有跳轉，請按下方「用 Chrome 開啟」；也可複製網址到外部瀏覽器。'
+      : '請按下方「用 Chrome 開啟」，再登入 Google；也可複製網址到外部瀏覽器。';
     return;
   }
   try {

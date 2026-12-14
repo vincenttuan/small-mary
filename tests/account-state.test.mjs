@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openAccount, readAccount, changeAccount } from '../js/account-state.js';
 import { placeBet, clearBets, startSpin, settleSpin } from '../js/core.js';
-import { isLineBrowser, externalGameUrl, chromeGameUrl } from '../js/external-browser.js';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from '../js/external-browser.js';
 
 test('one account receives 500 once and keeps its balance after login or reload', () => {
   let account = openAccount(null, 123);
@@ -43,4 +43,34 @@ test('LINE detection does not trust a URL parameter as proof of external browsin
   assert.equal(url, 'https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1');
   assert.match(chromeGameUrl(url, ua), /package=com.android.chrome;/);
   assert.match(chromeGameUrl(url, 'iPhone'), /^googlechromes:\/\//);
+});
+test('plain LINE URL requests Chrome first and falls back to an external URL once', () => {
+  for (const userAgent of ['Android Line/14', 'iPhone Line/14']) {
+    const opened = [], timers = [];
+    const href = 'https://vincenttuan.github.io/small-mary/player.html';
+    assert.equal(openChromeFromLine({ userAgent, href,
+      navigate: url => opened.push(url), isHidden: () => false,
+      schedule: fn => timers.push(fn) }), true);
+    assert.equal(opened[0], chromeGameUrl(href, userAgent));
+    assert.equal(timers.length, 1); timers[0]();
+    assert.equal(opened[1], externalGameUrl(href));
+  }
+});
+test('successful Chrome handoff does not cause a second navigation', () => {
+  const opened = [], timers = [];
+  openChromeFromLine({ userAgent: 'Android Line/14',
+    href: 'https://vincenttuan.github.io/small-mary/player.html',
+    navigate: url => opened.push(url), isHidden: () => true,
+    schedule: fn => timers.push(fn) });
+  timers[0](); assert.equal(opened.length, 1);
+});
+test('external browsers and a returned LINE fallback never redirect repeatedly', () => {
+  for (const [userAgent, href] of [
+    ['Chrome/130', 'https://vincenttuan.github.io/small-mary/player.html'],
+    ['Android Line/14', 'https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1'],
+  ]) {
+    assert.equal(openChromeFromLine({ userAgent, href,
+      navigate: () => assert.fail('unexpected redirect'),
+      schedule: () => assert.fail('unexpected timer') }), false);
+  }
 });

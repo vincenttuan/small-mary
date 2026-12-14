@@ -14,3 +14,22 @@ export function chromeGameUrl(href, userAgent) {
   }
   return url.href;
 }
+
+// Plain shared URLs automatically request Chrome when opened inside LINE.
+// Both destinations carry the external-browser marker, so a rejected handoff
+// cannot create a redirect loop. The marker never enables OAuth inside LINE.
+export function openChromeFromLine({ userAgent, href, navigate, isHidden,
+  schedule = setTimeout }) {
+  if (!isLineBrowser(userAgent) || new URL(href).searchParams.get('openExternalBrowser') === '1') return false;
+  const external = externalGameUrl(href);
+  const chrome = chromeGameUrl(href, userAgent);
+  try { navigate(chrome); } catch { /* Keep the visible manual controls. */ }
+  if (chrome !== external) {
+    schedule(() => {
+      if (!isHidden()) {
+        try { navigate(external); } catch { /* Manual open/copy remains available. */ }
+      }
+    }, 1500);
+  }
+  return true;
+}

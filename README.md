@@ -3,7 +3,7 @@
 繁體中文、手機與 PC 可玩的復古 24 格跑燈遊戲，採用使用者提供的原始素材。
 
 - 遊戲：https://vincenttuan.github.io/small-mary/player.html
-- 分享至 LINE 建議使用：https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1
+- 分享至 LINE 直接使用一般遊戲網址即可，不需要手動加參數。
 - Firebase 專案：small-mary-vincenttuan；Google Authentication + 新加坡 Realtime Database。
 - 僅提供娛樂用虛擬積分，不涉及金錢或獎品。
 
@@ -17,7 +17,7 @@
 
 ## LINE 與 Google 登入
 
-LINE 內不啟動 Google OAuth，顯示「用 Chrome 開啟」、「用預設瀏覽器開啟」及複製網址。Android 使用 Chrome intent，未安裝時保留一般網址備援；iOS 使用 Chrome URL scheme，另提供預設瀏覽器／Safari 路徑。外部開啟仍受手機與 LINE 設定影響，可用 LINE 選單手動開啟。
+不帶參數的 player.html 在 LINE 內會自動嘗試開啟外部 Chrome，不啟動 Google OAuth；畫面保留「用 Chrome 開啟」、「用預設瀏覽器開啟」及複製網址。Android 使用 Chrome intent，iOS 使用 Chrome URL scheme；1.5 秒後若頁面仍在前景，改用 LINE 的 openExternalBrowser=1 請求外部瀏覽器。帶此標記返回 LINE 時不再自動跳轉，避免迴圈，仍不啟動登入。外部開啟受手機與 LINE 設定影響，若阻擋自動開啟，需點按 Chrome 按鈕或 LINE 選單。已在外部瀏覽器時直接進入遊戲。
 
 Google 登入在外部瀏覽器由點擊按鈕觸發 signInWithPopup，不使用跨網域 redirect 回到 GitHub Pages。LINE 判斷依實際 user agent，不因網址已有 openExternalBrowser=1 就誤認已離開 LINE。
 
