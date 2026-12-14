@@ -6,6 +6,11 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "serve": "node scripts/serve.mjs",
-    "check": "node --check js/core.js && node --check js/player.js && node --check js/run-timing.js && node --check js/collection.js"
+    "check": "node scripts/check.mjs",
+    "test:rules": "node tests/rules.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.5.0"
   }
 }

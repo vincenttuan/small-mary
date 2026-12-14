@@ -1,75 +1,68 @@
 # 小瑪莉 BAR 台
 
-使用者提供的「小瑪莉BAR台.rar」素材製作的繁體中文、響應式 24 格跑燈遊戲。
+繁體中文、手機與 PC 可玩的復古 24 格跑燈遊戲，採用使用者提供的原始素材。
 
-- 遊戲入口：https://vincenttuan.github.io/small-mary/player.html
-- 首頁也會自動進入遊戲：https://vincenttuan.github.io/small-mary/
-- 純前端、無外部依賴，適合手機及 PC 瀏覽器。僅使用虛擬積分。
+- 遊戲：https://vincenttuan.github.io/small-mary/player.html
+- 分享至 LINE 建議使用：https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1
+- Firebase 專案：small-mary-vincenttuan；Google Authentication + 新加坡 Realtime Database。
+- 僅提供娛樂用虛擬積分，不涉及金錢或獎品。
 
-## 本機執行
+## 帳號與餘額
 
-需要 Node.js 22 或更新版本。在此資料夾執行 `npm run serve`，開啟 http://127.0.0.1:4173/player.html 。
-請使用 HTTP 伺服器或 GitHub Pages；不要用 `file://` 直接雙擊 HTML（瀏覽器會限制 ES module）。
+必須使用 Google 帳號登入。每個帳號首次建立雲端存檔時獲得 500 元，只發放一次。之後登入、重新整理、換裝置或清除瀏覽器資料都讀取同一 UID 的餘額。用完不補分，不提供小豬倒數或重設按鈕。舊版未登入的本機分數不匯入帳號。
+
+每次操作透過 Realtime Database transaction 讀取最新存檔後提交；結果成功儲存後才開始動畫。雲端紀錄使用遞增 revision，避免同帳號不同分頁覆蓋新進度。離線時停用操作，存檔無法讀取時停止遊戲，不會偷偷重設成 500 元。
+
+資料位於 players/{uid}，僅相同 Google UID 可讀寫；禁止列舉他人帳號、匿名讀寫、刪除存檔、重設首次發放資訊及直接補回零元餘額。抽選仍由瀏覽器執行，並非完整的伺服器防作弊系統，不適用於有獎品的競賽。
+
+## LINE 與 Google 登入
+
+LINE 內不啟動 Google OAuth，顯示「用 Chrome 開啟」、「用預設瀏覽器開啟」及複製網址。Android 使用 Chrome intent，未安裝時保留一般網址備援；iOS 使用 Chrome URL scheme，另提供預設瀏覽器／Safari 路徑。外部開啟仍受手機與 LINE 設定影響，可用 LINE 選單手動開啟。
+
+Google 登入在外部瀏覽器由點擊按鈕觸發 signInWithPopup，不使用跨網域 redirect 回到 GitHub Pages。LINE 判斷依實際 user agent，不因網址已有 openExternalBrowser=1 就誤認已離開 LINE。
+
+參考：[LINE URL scheme](https://developers.line.biz/en/docs/line-login/using-line-url-scheme/)、[Firebase Google 登入](https://firebase.google.com/docs/auth/web/google-signin)、[redirect 限制](https://firebase.google.com/docs/auth/web/redirect-best-practices)、[Chrome Android intent](https://developer.chrome.com/docs/android/intents)。
 
 ## 玩法
 
-初始 1,000 分。每點一次水果或 BAR 增加 1 次押注（下方顯示 1、2、3…），credits 立即扣 5 元；本局金額為總押注次數 ×5 元；Spin 只補扣未付押分，不會重複收取已付押分。已付押分會隨存檔恢復。「清除」退回尚未開局的押分；「重押上局」重新支付上局押分，重複點擊不重複扣款。跑燈與比大小期間保留押注；未中獎、猜錯或收分後，進入下一輪時 8 格押注全部清空。
-
-未押分或尚未支付的押分超過餘額時，Spin 呈灰色且無法按下；有待領獎分時仍可按 Score 收分。
-
-Run.mp3 音檔已直接放大 12 dB，保留完整內容並重新編碼為 192 kbps MP3；跑燈使用 100% 播放音量（仍受裝置音量與遊戲靜音設定控制）。
-
-未中獎或比大小猜錯導致獎分為 0 時，自動回到可開始下一輪的狀態，清空本輪押注，不需要按 Score。比大小面板收起、中央倍率重置為 1，燈號停在實際開出的大小位置直到下一輪或收分；猜錯的開獎數字仍顯示在下方訊息。
-
-介面直接採用原始 Background05.jpg、七段數字圖集、方形及圓形燈號圖集，以及去背 Big／Small／Spin／Score 按鈕；整台以 480 × 730 比例縮放，手機與 PC 保持相同的復古配置。
+每按一次圖案增加 1 次押注，credits 立即扣 5 元。下方顯示次數，最多每項 99 次；中獎分數＝押注次數 × 圖案分數。大小圖案同分，Spin 不再重複扣款。未押注不能 Spin；最後 5 元已押注仍可開始。
 
 | 圖案 | BAR | 77 | 星星 | 西瓜 | 鈴鐺 | 芒果 | 橘子 | 蘋果 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 大圖分數 | 100 | 40 | 30 | 20 | 20 | 15 | 10 | 5 |
-| 小圖分數 | 100 | 40 | 30 | 20 | 20 | 15 | 10 | 5 |
+| 大小圖案每次分數 | 100 | 40 | 30 | 20 | 20 | 15 | 10 | 5 |
 
-24 格等機率抽選，包含 12 格大圖案、10 格小圖案及 2 格 ONCE MORE。小蘋果有 3 格：上排從左第 3 格、右側西瓜下方、下排從左第 5 格，與其餘 2 格大蘋果每次均為 5 分。ONCE MORE 保留押分免費再轉，連續命中則繼續免費轉。獎分為命中圖案押注次數乘以圖案分數，不再乘下注金額，也不另退押注費用。大小圖案分數相同。
+24 格等機率，含 2 格 ONCE MORE，保留本局押注免費再轉。小蘋果共 3 格：上排第 3 格、右側西瓜下方、下排第 5 格。「清除」退回尚未開局押分；「重押上局」支付相同次數的押注。未中獎、猜錯或收分後清空本局押注。
 
-中獎可按 Score 收分，或按底部／中央的 Big／Small 比大小：0–4 小、5–9 大，數字等機率。中央只顯示本局獎分倍率 1～9；開獎數字顯示在下方訊息，對應的 Big／Small 圓燈亮起。每猜對一次累計倍率加一，由 1 升到 2、3，最高 9；猜對時以當下 bonus 乘上新倍率，猜錯歸零，可一直猜。重新整理會保留獎分、猜的次數及最後開出的數字。積分歸零且無待領獎分時，左下小豬倒數 30 秒補 60 分。
+中獎後按 Big（5–9）或 Small（0–4）猜大小，每個數字等機率。每猜對一次累計倍率由 1 升至 2、3，最高 9，乘上當下 bonus；例如 10 → 20 → 60 → 240。到 9 倍後仍可一直猜，每次乘 9；猜錯 bonus 歸零。中央只顯示倍率數字，不顯示 ×。比大小時中央 Big／Small 下方兩顆圓燈交替閃動，最後停在實際開出的那一邊。
 
-快捷鍵：1–8 押分、空白鍵開始或收分、Esc 關閉說明。音效需使用者操作後啟用，可隨時靜音。遵循系統減少動畫設定。
+Score 收分時，bonus 逐點減 1、credits 同步加 1，每步至少相隔 32 毫秒；掉幀不跳過數值。uDo.mp3 循環直到 bonus 歸零才停止，期間停用遊戲操作。獎分先完整儲存，再播放動畫，刷新不會遺失或重複入帳。切到背景或離開頁面時完成顯示；減少動畫模式直接顯示結果。
 
-押分圖案各自使用素材音階：BAR → Do、77 → Re、星星 → Mi、西瓜 → Fa、鈴鐺 → So、芒果 → La、橘子 → Si、蘋果 → uDo（高音 Do）。每次押分都使用該圖案音階，關閉音效後全部靜音。
+## 復古介面與聲音
 
-操作音效各自獨立：Big → Ding4.mp3（短促提示）、Small → Ding2.mp3、Spin → Run.mp3（以音軌控制跑燈）、Score → uDo.mp3（收分期間循環播放）。中央與底部的 Big／Small 使用相同對應音效。Big／Small 的按鍵音不會中斷 Bingo2B 中獎提醒音樂，猜對後仍可繼續挑戰時會持續播放；Score 收分時停止提醒音樂，再播放收分音效。
+使用 Background05.jpg、Number.png、LightOffOn.png、CircleOffOn.png 及原版銀色立體按鈕去背圖集；以 480 × 730 比例縮放。Big／Small／Spin／Score 保留原始 3D 外觀。
 
-支援 Vibration API 的手機瀏覽器，每次點按可用按鈕會觸發 20 毫秒短震動，包含押分、Spin、Big／Small、Score、設定及說明等操作，與音效開關獨立。停用按鈕、程式模擬點擊及背景頁面不觸發。無震動硬體、瀏覽器不支援或系統禁止震動時，正常操作遊戲，不會報錯；iPhone Safari 目前不支援此 API。
+押注聲音依序為 BAR Do、77 Re、星星 Mi、西瓜 Fa、鈴鐺 So、芒果 La、橘子 Si、蘋果 uDo。Big 用 Ding4，Small 用 Ding2，Spin 用 Run，Score 循環 uDo。中獎等待及比大小全程循環 Bingo2B，直到猜錯或收分才停止。
 
-跑燈中獎後循環播放 Bingo2B.mp3，提醒玩家比大小。按 Big／Small 開獎期間與猜對後等待下一次挑戰時，音樂都不中斷；直到猜錯或按 Score 收分才停止。靜音或切到背景時暫停播放，回到頁面且仍可比大小時恢復。
+Run.mp3 已放大 12 dB，192 kbps MP3；播放音量 100%。跑燈跟隨音軌 currentTime / duration，收到 ended 才停止。靜音或背景時保持無聲音軌時間；播放失敗才採 5.851429 秒備援時間軸。
 
-跑馬燈以 Run.mp3 的 `currentTime / duration` 驅動，收到音檔 `ended` 後才定格及結算，不按目標格數計算不同的播放時長。Run.mp3 不循環。靜音或切至背景時只將跑燈音軌設為靜音，時間軸繼續；減少動畫模式也等待同一時間軸完成。只有音效無法播放或串流失敗時才使用相同長度的無聲時間軸，並在畫面提示。放大後音檔在 Chromium 的實際播放長度為 5.851429 秒，備援時長亦同步更新；程式優先採用該瀏覽器讀出的音檔長度。
+支援 Vibration API 的手機按可用按鈕時提供 20 毫秒短震動。電腦快捷鍵：1–8 押注、空白 Spin／Score、Esc 關閉說明。
 
-## 儲存與可靠性
+## 開發與驗證
 
-LocalStorage 儲存進度、待領獎分、補分截止時間與音效設定。抽選結果先持久化再播放動畫；結算使用局次及步次識別，避免重複收分。支援 Web Locks 的瀏覽器會序列化跨分頁操作。瀏覽器禁止儲存時顯示提示並採本次頁面記憶體存檔。裝置間不共用進度。
+Node.js 22 以上。npm install 後，npm run serve；在已允許的 http://localhost:4173/player.html 測試登入。不能以 file:// 開啟 ES modules。
 
-最近開獎顯示跑燈的原始獎分，不包含後續猜大小加倍或損失。積分可由使用者修改瀏覽器資料，因此本作不適用於獎品兌換或競賽排名。
+- npm test：遊戲規則、500 元初始餘額、用完不補分、重登入不重領、收分動畫。
+- npm run check：所有 js 模組語法。
+- npx -y firebase-tools@latest emulators:exec --only database --project demo-small-mary "npm run test:rules"：本機模擬器驗證帳號隔離、首次發放、禁止刪除重領、正常押注／猜大小／收分。
 
-## 驗證
+## 發布
 
-`npm test` 驗證扣分、全部格子倍率、連續免費再轉、猜大小邊界、超過三次的連續比大小及存檔恢復、續局、重複結算及補分等規則。
+GitHub Pages 使用 main 分支根目錄。Firebase 設定與規則在 firebase.json、firebase/database.rules.json；公開 SDK 設定在 js/firebase-config.js（不是管理員憑證）。
 
-`npm run check` 檢查 JavaScript 語法。瀏覽器驗證結果見 `tests/verification.md`。
+npx -y firebase-tools@latest deploy --only auth,database --project small-mary-vincenttuan
 
-## GitHub Pages
-
-採 `main` 分支根目錄發布。設定 GitHub → Settings → Pages → Deploy from a branch → main / (root)。不需要 API key、後端或建置步驟。
+Google 登入授權網域包含 vincenttuan.github.io 與 localhost。手機 LINE 外部開啟及完整 Google 登入仍應在真實手機確認。
 
 ## 素材
 
-`assets/images`、`assets/sounds` 來自使用者提供的壓縮檔，保留原檔。其權利歸原權利人所有，本專案不另授予這些素材的授權。
-
-按鈕去背素材：assets/images/ButtonBig-3d.png、ButtonSmall-3d.png、ButtonSpin-3d.png。使用內建 imagegen 編輯，原始圖片保留。提示要求：只移除實體按鈕外側背景，保留原版銀色底座、立體斜邊、陰影、文字及各狀態顏色；輸出透明 PNG，保留等寬圖集排列。輔助按鈕也採透明底色，已押圖案以邊線標示，移除每次押分金額選擇列。
-
-每次猜對以當下 bonus 乘上新倍率：例如 10 分，連續猜對為 20（×2）、60（×3）、240（×4）；到 9 倍後仍可猜，每次猜對繼續將當下 bonus 乘以 9。中央只顯示 1～9 數字，不顯示乘號。舊版翻倍存檔會保留全部既有獎分，作為新版 ×1 的基數。
-
-預付押分尚未開局時，即使 credits 為 0 也可以 Spin，且不啟動小豬補分。預付額於開局消耗，免費再轉不再扣分。
-
-比大小開獎時，中央 Big／Small 字樣下方的兩顆圓燈逐次左右交替閃亮，按鈕本身不閃，逐漸減速後停在實際開獎的一邊，無論猜中或猜錯皆保留結果燈號。收分或下一輪跑燈時重置。系統減少動畫設定仍直接顯示最終結果。
-
-按 Score 收分時，bonus 逐點減 1、credits 同步加 1，每一步至少相隔 32 毫秒，不因掉幀跳過數值。uDo.mp3 循環播放至 bonus 歸零；期間停用押注、Spin 與比大小，音效開關仍可使用。獎分先完整存檔，再播放數字動畫，重新整理不會遺失或重複入帳。切到背景、離開頁面或同步另一分頁時結束動畫並顯示已存結果；系統減少動畫模式直接完成收分。
+assets/images、assets/sounds 來自使用者提供的「小瑪莉BAR台.rar」。原始素材保留，權利歸原權利人，本專案不另授予素材授權。ButtonBig-3d.png、ButtonSmall-3d.png、ButtonSpin-3d.png 僅去除按鈕外側背景，保留銀色底座、立體斜邊、陰影、文字及狀態顏色。

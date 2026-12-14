@@ -32,7 +32,7 @@ export const totalStake = state => totalBet(state) * BET_COST;
 export const unpaidBet = state => totalStake(state) - (state.reservedBet ?? 0);
 export const guessMultiplier = state => state.bonus ? Math.min(state.guesses + 1, 9) : 1;
 export function initialState() {
-  return { version: 2, credits: 1000, reservedBet: 0, bets: blankBets(), previousBets: blankBets(),
+  return { version: 2, credits: 500, reservedBet: 0, bets: blankBets(), previousBets: blankBets(),
     bonus: 0, guessBase: 0, guesses: 0, lastGuess: null, round: 0, pending: null, history: [], sound: true, rescueAt: null };
 }
 export function restoreState(raw) {
@@ -65,7 +65,7 @@ export function restoreState(raw) {
         ? { number: s.lastGuess.number, choice: s.lastGuess.choice, won: s.lastGuess.won } : null,
       pending: s.pending ? { ...s.pending, bets: [...s.pending.bets],
         stakeCost: s.pending.stakeCost ?? s.pending.bets.reduce((a, b) => a + b, 0) * (s.version === 1 ? 1 : BET_COST) } : null,
-      history, sound: s.sound !== false, rescueAt: s.rescueAt };
+      history, sound: s.sound !== false, rescueAt: null };
   } catch { return null; }
 }
 // Rejection sampling avoids modulo bias. No server or paid currency is involved.
@@ -156,10 +156,8 @@ export function guess(s, choice, rng = randomInt) {
   s.lastGuess = { number, choice, won };
   return { state: s, number, won, multiplier: guessMultiplier(s), previousBonus };
 }
-export function updateRescue(s, now = Date.now()) {
-  if (s.credits || s.reservedBet || s.bonus || s.pending) { s.rescueAt = null; return false; }
-  if (s.rescueAt === null) { s.rescueAt = now + 30000; return false; }
-  if (now < s.rescueAt) return false;
-  s.credits = 60; s.rescueAt = null;
-  return true;
+export function updateRescue(s) {
+  // Legacy callers may clear a deadline, but can never grant more credits.
+  s.rescueAt = null;
+  return false;
 }

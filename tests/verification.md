@@ -69,3 +69,13 @@
 重新核對原始 Background05.jpg，將順時針零起算索引 2、8、14（上排左起第三格、右側西瓜下方、下排左起第五格）校正為小蘋果；索引 10、22 保留大蘋果。三格小蘋果押 10 分均得 20 分，兩格大蘋果押 10 分均得 50 分，紀錄標籤也分別顯示小蘋果 ×2／蘋果 ×5。
 
 26 項自動化測試與 JavaScript 語法檢查通過。
+
+## 2026-12-15：Score 收分與 Google 帳號
+
+- Score 瀏覽器實測：bonus 20、credits 1142；收分中觀察到 bonus 14、credits 1148，uDo 正在播放、Bingo2B 暫停、Score 鎖定；最後 bonus 0、credits 1162、uDo 停止、押注恢復可按。
+- Google 版：45 項單元測試、所有 JavaScript 語法檢查通過。
+- Firebase Realtime Database 模擬器 7 組規則測試通過：首次 500、匿名禁止、跨帳號禁止、禁止刪除重領、押注／免費再轉／猜大小／收分、重登保留、零餘額不能補回。
+- Firebase SDK 13.5.0 與規則測試套件 6.0.0；npm install 回報 0 個已知漏洞。
+- 本機 http://localhost:4174/player.html 正常載入；未登入時所有押注／Spin／Big／Small 停用，Google 登入按鈕開啟正確專案的 Google 帳號選擇頁。外部瀏覽器與複製網址入口可見，瀏覽器錯誤紀錄為空。
+- Firebase 專案 small-mary-vincenttuan 已建立；Google 登入、授權網域與資料庫規則已部署。資料庫位於 asia-southeast1。
+- 完整 Google 帳號登入及手機 LINE → Chrome 真機流程尚待使用者確認。代選出版社帳號的動作被自動核准拒絕，未完成該帳號登入或建立其遊戲存檔。

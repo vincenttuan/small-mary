@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD, SYMBOLS, initialState, restoreState, totalBet, totalStake, setBet, placeBet, unpaidBet, clearBets, repeatBets,
+import { BOARD, SYMBOLS, initialState as freshAccount, restoreState, totalBet, totalStake, setBet, placeBet, unpaidBet, clearBets, repeatBets,
   startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue, randomInt } from '../js/core.js';
+// Existing payout fixtures model an account with a previously earned balance.
+const initialState = () => ({ ...freshAccount(), credits: 1000 });
+test('new accounts start with exactly 500 credits', () => {
+  assert.equal(freshAccount().credits, 500);
+});
 const spinning = (index = 3, amount = 10) => {
   const s = initialState(); setBet(s, 0, amount); startSpin(s, () => index, 'round-1'); return s;
 };
@@ -226,12 +231,13 @@ test('a loss after more than three guesses still returns to betting', () => {
   setBet(s, 0, 1); startSpin(s, () => 3, 'after-guesses');
   assert.equal(s.guesses, 0); assert.equal(s.lastGuess, null);
 });
-test('rescue deadline survives refresh and grants 60 credits only once', () => {
-  let s = initialState(); s.credits = 0; updateRescue(s, 1000);
-  assert.equal(s.rescueAt, 31000); updateRescue(s, 15000); assert.equal(s.rescueAt, 31000);
-  s = restoreState(JSON.stringify(s)); assert.equal(updateRescue(s, 30999), false);
-  assert.equal(updateRescue(s, 31000), true); assert.equal(s.credits, 60);
-  assert.equal(updateRescue(s, 32000), false); assert.equal(s.credits, 60);
+test('exhausted accounts never receive rescue credits, including legacy deadlines', () => {
+  let s = freshAccount(); s.credits = 0; s.rescueAt = 31000;
+  s = restoreState(JSON.stringify(s)); assert.equal(s.rescueAt, null);
+  for (const now of [31000, 32000, 86400000]) {
+    assert.equal(updateRescue(s, now), false); assert.equal(s.credits, 0);
+    s = restoreState(JSON.stringify(s)); assert.equal(s.credits, 0);
+  }
 });
 test('rescue never grants credits during a spin or before collecting', () => {
   const s = spinning(); s.credits = 0; updateRescue(s, 0); assert.equal(s.rescueAt, null);

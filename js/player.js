@@ -1,6 +1,7 @@
-import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, totalStake, placeBet, BET_COST, unpaidBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro18';
+import { SYMBOLS, BOARD, initialState, totalBet, totalStake, placeBet, BET_COST, unpaidBet, slotMultiplier,
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier } from './core.js?v=retro21';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
+import { bootAccountUI } from './account-ui.js?v=retro21';
 import { animateCollection } from './collection.js?v=retro20';
 
 const $ = id => document.getElementById(id);
@@ -8,6 +9,9 @@ const format = n => n.toLocaleString('en-US');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let state = initialState();
+state.credits = 0;
+let account = null, accountReady = false, connected = false;
+let cloudRevision = -1, queuedCloud = null;
 let guessPreviewBonus = null;
 let guessPreviewMultiplier = null;
 let reminderDuringGuess = false;
@@ -16,7 +20,6 @@ let collectionController = null;
 let activeIndex = -1;
 let animating = false;
 let actionBusy = false;
-let canStore = true;
 let suppressStorageAnimation = false;
 
 // Capture real user clicks before a button handler disables the controls.
@@ -33,44 +36,13 @@ function storageWarning(text) {
   $('storage-warning').hidden = false;
   $('storage-warning').textContent = text;
 }
-function readState() {
-  if (!canStore) return structuredClone(state);
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return initialState();
-    const saved = restoreState(raw);
-    if (saved) return saved;
-    storageWarning('存檔格式無法讀取，已重新開始。遊戲會從 1,000 分起玩。');
-    return initialState();
-  } catch {
-    canStore = false;
-    storageWarning('此瀏覽器目前無法儲存進度；關閉或重新整理頁面後，進度可能遺失。');
-    return structuredClone(state);
-  }
-}
-function saveState() {
-  if (!canStore) return;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-  catch {
-    canStore = false;
-    storageWarning('儲存空間無法使用，這次遊戲可繼續玩，但重新整理後可能遺失進度。');
-  }
-}
-
-// All state changes re-read the latest save inside a cross-tab lock. Results are
-// persisted before animation, and settlement uses a round + step identity.
+// Persist every action against the latest cloud balance before animation.
 async function change(operation) {
-  const work = () => {
-    const next = readState();
-    const result = operation(next);
-    updateRescue(next);
-    state = next;
-    saveState();
-    render();
-    return result;
-  };
-  if (navigator.locks) return navigator.locks.request('small-mary:state', work);
-  return work();
+  if (!accountReady || !account) throw new Error('請先登入 Google 帳號。');
+  const changed = await account.change(operation);
+  state = changed.state; cloudRevision = changed.revision;
+  render();
+  return changed.result;
 }
 
 const audio = new Map();
@@ -207,29 +179,30 @@ function render() {
   $('sound').setAttribute('aria-pressed', String(state.sound));
   $('sound-label').textContent = state.sound ? '音效開' : '音效關';
   $('sound-icon').textContent = state.sound ? '♫' : '♪';
-  const locked = !!state.pending || !!state.bonus || animating || actionBusy;
+  const unavailable = !accountReady || !connected;
+  $('logout').disabled = actionBusy || animating || !!state.pending;
+  const locked = unavailable || !!state.pending || !!state.bonus || animating || actionBusy;
   betCards.forEach((card, i) => {
     card.classList.toggle('selected', state.bets[i] > 0);
     digits(card.querySelector('output'), state.bets[i], 2, `${SYMBOLS[i].name}押注次數 `);
     const add = card.querySelector('.bet-add');
-    add.disabled = locked;
+    add.disabled = locked || state.credits < BET_COST || state.bets[i] >= 99;
     add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${state.bets[i]} 次，增加 1 次並扣 ${BET_COST} 元`);
   });
   $('clear').disabled = locked || !totalBet(state);
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
   const canAffordBet = totalBet(state) > 0 && unpaidBet(state) <= state.credits;
-  $('spin').disabled = !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
+  $('spin').disabled = unavailable || !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
   $('spin').classList.toggle('collect', !!state.bonus || !!collectionPreview);
   $('spin').setAttribute('aria-label', collectionPreview ? 'Score 收分中' : state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
   $('machine').classList.toggle('is-collecting', !!collectionPreview);
   $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating;
   $('guess-count').textContent = `已猜 ${state.bonus ? state.guesses : 0} 次 · 可繼續挑戰`;
-  $('guess-small').disabled = $('guess-big').disabled = !state.bonus || actionBusy || animating;
+  $('guess-small').disabled = $('guess-big').disabled = unavailable || !state.bonus || actionBusy || animating;
   $('center-big').disabled = $('center-small').disabled = $('guess-big').disabled;
   $('machine').classList.toggle('can-guess', !$('guess-big').disabled && !state.lastGuess);
   if (guessPreviewBonus === null) showGuessNumber(state.lastGuess?.number ?? 0, !!state.lastGuess);
-  $('rescue').hidden = state.rescueAt === null;
-  if (state.rescueAt !== null) renderRescue();
+  $('exhausted').hidden = !accountReady || state.credits >= BET_COST || !!state.bonus || !!state.pending || !!totalBet(state) || !!collectionPreview;
   $('round-count').textContent = `${state.round} 局`;
   const list = $('history'); list.replaceChildren();
   if (!state.history.length) {
@@ -249,18 +222,21 @@ function render() {
 }
 
 async function act(action, sound = 'Click') {
-  if (actionBusy || animating) return;
+  if (actionBusy || animating || !accountReady || !connected) return;
   actionBusy = true;
   if (sound) playSound(sound);
   render();
   try { await action(); }
   catch (error) { message(error.message || '這次操作未完成，請再試一次。', 'error'); }
-  finally { actionBusy = false; render(); }
+  finally { actionBusy = false; applyQueuedCloud(); render(); }
 }
 $('clear').addEventListener('click', () => act(async () => { await change(clearBets); message('押分已清除，未開局的押分已退回。'); }));
 $('repeat').addEventListener('click', () => act(async () => { await change(repeatBets); message('已放好上局押分，準備開始！'); }));
 $('sound').addEventListener('click', async () => {
-  await change(s => { s.sound = !s.sound; });
+  try {
+    if (accountReady && connected) await change(s => { s.sound = !s.sound; });
+    else { state.sound = !state.sound; render(); }
+  } catch (error) { message(error.message, 'error'); }
   if (state.sound) playSound('Click'); else stopSounds({ keepRun: !!state.pending });
 });
 
@@ -301,7 +277,7 @@ async function animatePending() {
     }
   } catch (error) {
     message(`遊戲已保留進度，請重新整理接續。${error.message || ''}`, 'error');
-  } finally { stopRun(); animating = false; render(); }
+  } finally { stopRun(); animating = false; applyQueuedCloud(); render(); }
 }
 
 $('spin').addEventListener('click', async () => {
@@ -404,45 +380,50 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { collectionController?.abort(); stopSounds({ keepRun: !!state.pending }); }
   else { render(); if (state.pending && !animating && !actionBusy) animatePending(); }
 });
-window.addEventListener('storage', event => {
-  if (event.key !== STORAGE_KEY && event.key !== null) return;
-  collectionController?.abort();
-  state = readState();
-  if (!state.sound) stopSounds({ keepRun: !!state.pending });
-  render();
-  if (state.pending && !animating && !suppressStorageAnimation) animatePending();
-  if (!state.pending && !animating) message('已同步另一個分頁的遊戲進度。');
-});
 window.addEventListener('pagehide', () => { collectionController?.abort(); stopSounds(); suppressStorageAnimation = true; });
 window.addEventListener('pageshow', event => {
   suppressStorageAnimation = false;
-  if (event.persisted) { state = readState(); render(); if (state.pending) animatePending(); }
+  if (event.persisted) { render(); if (accountReady && connected && state.pending) animatePending(); }
 });
 
 getSound('Run');
 [...betNotes, 'Ding4', 'Ding2'].forEach(getSound);
-state = readState();
-updateRescue(state);
-saveState();
 render();
-if (state.bonus) {
-  center('比大小，累計倍率！', `${format(state.bonus)} 分等你收下`);
-  message('已恢復待領獎分：按 Big／Small 比大小，或按 Score 收分。', 'success');
-} else if (state.lastGuess) {
-  center('差一點，下次再來', '本次獎分歸零');
+
+function applyQueuedCloud() {
+  if (!queuedCloud || actionBusy || animating) return;
+  const update = queuedCloud; queuedCloud = null;
+  if (update.revision <= cloudRevision) return;
+  receiveCloud(update.state, update.revision);
 }
-if (state.pending) animatePending();
-function renderRescue() {
-  const remaining = Math.max(0, Math.ceil((state.rescueAt - Date.now()) / 1000));
-  digits($('rescue-digits'), remaining, 2, '補分倒數 ');
-  $('rescue-countdown').textContent = `${remaining} 秒後自動補充 60 分`;
+function receiveCloud(next, revision) {
+  if (revision < cloudRevision) return;
+  if (actionBusy || animating) { queuedCloud = { state: next, revision }; return; }
+  state = next; cloudRevision = revision; accountReady = true;
+  $('storage-warning').hidden = true;
+  render();
+  if (state.bonus) {
+    center('比大小，累計倍率！', `${format(state.bonus)} 分等你收下`);
+    message('獎分已儲存：按 Big／Small 比大小，或按 Score 收分。', 'success');
+  } else message('帳號進度已同步，點選水果押注。');
+  if (state.pending && connected && !suppressStorageAnimation) animatePending();
 }
-setInterval(async () => {
-  if (document.hidden || actionBusy) return;
-  if (state.rescueAt !== null && Date.now() >= state.rescueAt) {
-    const granted = await change(s => updateRescue(s));
-    if (granted) { message('小豬送來 60 分！選個圖案，再轉一回。', 'success'); playSound('Ding'); }
-  } else if (state.rescueAt !== null) {
-    renderRescue();
-  }
-}, 1000);
+bootAccountUI({
+  onReady(service) { account = service; },
+  onSession(user, loading) {
+    accountReady = false; cloudRevision = -1; queuedCloud = null;
+    collectionController?.abort(); stopSounds();
+    state = initialState(); state.credits = 0;
+    message(loading ? '正在讀取雲端餘額…' : '登入後開始遊戲，每個帳號首次 500 元。');
+    render();
+  },
+  onState: receiveCloud,
+  onConnection(online) {
+    connected = online; render();
+    if (online && accountReady && state.pending && !animating && !actionBusy) animatePending();
+  },
+  onError() {
+    accountReady = false; render();
+    storageWarning('雲端存檔暫時無法讀取，已暫停遊戲；餘額不會重設。');
+  },
+});

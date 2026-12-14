@@ -1,0 +1,201 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "players": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com'",
+        ".write": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com' && newData.exists()",
+        ".validate": "newData.hasChildren(['version','createdAt','initialCredits','revision','game'])",
+        "version": {
+          ".validate": "newData.val() == 1"
+        },
+        "initialCredits": {
+          ".validate": "newData.val() == 500"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() == data.val())"
+        },
+        "revision": {
+          ".validate": "newData.isNumber() && ((!data.exists() && newData.val() == 0) || (data.exists() && newData.val() == data.val() + 1))"
+        },
+        "game": {
+          ".validate": "newData.hasChildren(['version','credits','reservedBet','bets','previousBets','bonus','guessBase','guesses','round','sound']) && ((!data.exists() && newData.child('credits').val() == 500 && newData.child('bonus').val() == 0 && newData.child('reservedBet').val() == 0 && newData.child('round').val() == 0 && newData.child('guesses').val() == 0 && (newData.child('bets/0').val() + newData.child('bets/1').val() + newData.child('bets/2').val() + newData.child('bets/3').val() + newData.child('bets/4').val() + newData.child('bets/5').val() + newData.child('bets/6').val() + newData.child('bets/7').val()) == 0 && !newData.child('pending').exists()) || (data.exists() && newData.child('credits').val() + newData.child('reservedBet').val() <= data.child('credits').val() + data.child('reservedBet').val() + (newData.child('bonus').val() < data.child('bonus').val() ? data.child('bonus').val() - newData.child('bonus').val() : 0) && (newData.child('bonus').val() <= data.child('bonus').val() || (data.child('pending').exists() && !newData.child('pending').exists() && newData.child('bonus').val() <= 9900) || (data.child('bonus').val() > 0 && newData.child('bonus').val() <= data.child('bonus').val() * 9)) && (!newData.child('pending').exists() || data.child('pending').exists() || data.child('reservedBet').val() > 0))) && ((!newData.child('pending').exists() && newData.child('bonus').val() == 0 && newData.child('reservedBet').val() == (newData.child('bets/0').val() + newData.child('bets/1').val() + newData.child('bets/2').val() + newData.child('bets/3').val() + newData.child('bets/4').val() + newData.child('bets/5').val() + newData.child('bets/6').val() + newData.child('bets/7').val()) * 5) || ((newData.child('pending').exists() || newData.child('bonus').val() > 0) && newData.child('reservedBet').val() == 0))",
+          "version": {
+            ".validate": "newData.val() == 2"
+          },
+          "credits": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+          },
+          "reservedBet": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3960 && newData.val() % 1 == 0"
+          },
+          "bets": {
+            "0": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "1": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "2": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "3": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "4": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "5": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "6": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "7": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            ".validate": "newData.hasChildren(['0','1','2','3','4','5','6','7'])",
+            "$other": {
+              ".validate": false
+            }
+          },
+          "previousBets": {
+            "0": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "1": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "2": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "3": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "4": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "5": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "6": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            "7": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+            },
+            ".validate": "newData.hasChildren(['0','1','2','3','4','5','6','7'])",
+            "$other": {
+              ".validate": false
+            }
+          },
+          "bonus": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+          },
+          "guessBase": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+          },
+          "guesses": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+          },
+          "round": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+          },
+          "sound": {
+            ".validate": "newData.isBoolean()"
+          },
+          "pending": {
+            ".validate": "newData.hasChildren(['id','index','bets','stakeCost','step'])",
+            "id": {
+              ".validate": "newData.isString() && newData.val().length <= 100"
+            },
+            "index": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 23 && newData.val() % 1 == 0"
+            },
+            "bets": {
+              "0": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "1": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "2": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "3": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "4": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "5": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "6": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              "7": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99 && newData.val() % 1 == 0"
+              },
+              ".validate": "newData.hasChildren(['0','1','2','3','4','5','6','7'])",
+              "$other": {
+                ".validate": false
+              }
+            },
+            "stakeCost": {
+              ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 3960 && newData.val() % 1 == 0"
+            },
+            "step": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "history": {
+            "$entry": {
+              ".validate": "$entry.matches(/^(0|[1-9]|1[01])$/) && newData.hasChildren(['round','label','win','bet'])",
+              "round": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 == 0"
+              },
+              "label": {
+                ".validate": "newData.isString() && newData.val().length < 60"
+              },
+              "win": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9900 && newData.val() % 1 == 0"
+              },
+              "bet": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3960 && newData.val() % 1 == 0"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "lastGuess": {
+            ".validate": "newData.hasChildren(['number','choice','won'])",
+            "number": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9 && newData.val() % 1 == 0"
+            },
+            "choice": {
+              ".validate": "newData.val() == 'big' || newData.val() == 'small'"
+            },
+            "won": {
+              ".validate": "newData.isBoolean()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
