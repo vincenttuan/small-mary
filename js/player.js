@@ -310,12 +310,12 @@ $('spin').addEventListener('click', async () => {
   await act(async () => {
     if (state.bonus) {
       const { amount } = await change(collect);
-      stopSounds(); playSound('Bingo'); highlight(activeIndex);
+      stopSounds(); playSound('Bingo2'); highlight(activeIndex);
       showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
       message(`已收下 ${format(amount)} 分！選好圖案，再來一局。`, 'success');
     } else { await change(s => startSpin(s)); }
-  });
+  }, null);
   if (state.pending) await animatePending();
 });
 
@@ -351,7 +351,7 @@ async function onGuess(choice) {
       message('猜錯了，本次獎分歸零；原有積分不受影響。');
       highlight(activeIndex);
     }
-  });
+  }, choice === 'big' ? 'Ding4' : 'Ding2');
 }
 $('guess-small').addEventListener('click', () => onGuess('small'));
 $('guess-big').addEventListener('click', () => onGuess('big'));
@@ -392,7 +392,7 @@ window.addEventListener('pageshow', event => {
 });
 
 getSound('Run');
-betNotes.forEach(getSound);
+[...betNotes, 'Ding4', 'Ding2', 'Bingo2'].forEach(getSound);
 state = readState();
 updateRescue(state);
 saveState();
