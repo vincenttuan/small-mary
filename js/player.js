@@ -1,5 +1,5 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro14';
+  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue } from './core.js?v=retro15';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 
 const $ = id => document.getElementById(id);
@@ -10,6 +10,7 @@ let state = initialState();
 let chip = 1;
 let subtract = false;
 let guessPreviewBonus = null;
+let guessPreviewMultiplier = null;
 let reminderDuringGuess = false;
 let activeIndex = -1;
 let animating = false;
@@ -163,7 +164,6 @@ function digits(element, value, minimum = 1, label = '') {
 }
 
 function showGuessNumber(number, illuminate = false) {
-  digits($('draw-number'), number, 1, '比大小開獎數字 ');
   $('big-light').classList.toggle('on', illuminate && number >= 5);
   $('small-light').classList.toggle('on', illuminate && number < 5);
 }
@@ -192,6 +192,7 @@ function highlight(index, winner = false) {
 function render() {
   digits($('credits'), state.credits, 7, '目前積分 ');
   digits($('bonus'), guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
+  digits($('draw-number'), guessPreviewMultiplier ?? guessMultiplier(state), 1, '本局獎分倍率 ×');
   $('total-bet').textContent = totalBet(state);
   $('sound').setAttribute('aria-pressed', String(state.sound));
   $('sound-label').textContent = state.sound ? '音效開' : '音效關';
@@ -294,7 +295,7 @@ async function animatePending() {
       if (result.kind === 'again') { playSound('Bingo'); await sleep(reducedMotion.matches ? 120 : 650); continue; }
       highlight(pending.index, result.kind === 'win');
       if (result.kind === 'win') {
-        center('比大小，獎分翻倍！', `贏得 ${format(result.win)} 分`);
+        center('比大小，累計倍率！', `贏得 ${format(result.win)} 分`);
         message(`中了 ${result.label}！按 Big／Small 比大小，或按 Score 收分。`, 'success');
       } else {
         playSound('NoBingo'); center('下一圈，好運見', result.label);
@@ -314,7 +315,7 @@ $('spin').addEventListener('click', async () => {
       stopSounds(); playSound('Bingo2'); highlight(activeIndex);
       showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
-      message(`已收下 ${format(amount)} 分！選好圖案，再來一局。`, 'success');
+      message(`已收下 ${format(amount)} 分！押分已保留，可直接按 Spin 再玩。`, 'success');
     } else { await change(s => startSpin(s)); }
   }, null);
   if (state.pending) await animatePending();
@@ -323,13 +324,14 @@ $('spin').addEventListener('click', async () => {
 async function onGuess(choice) {
   await act(async () => {
     guessPreviewBonus = state.bonus;
+    guessPreviewMultiplier = guessMultiplier(state);
     reminderDuringGuess = state.bonus > 0 && !state.pending;
     $('machine').classList.add('is-guessing');
     let result;
     try {
       result = await change(s => guess(s, choice));
       center(choice === 'big' ? '你選了 Big 大' : '你選了 Small 小', '比大小開獎中…');
-      message('中央數字開獎中…');
+      message('比大小開獎中…');
       if (!reducedMotion.matches && !document.hidden) {
         for (let i = 0; i < 14; i++) {
           showGuessNumber(i % 10, true);
@@ -339,17 +341,18 @@ async function onGuess(choice) {
       }
     } finally {
       guessPreviewBonus = null;
+      guessPreviewMultiplier = null;
       reminderDuringGuess = false;
       $('machine').classList.remove('is-guessing');
       render();
     }
     showGuessNumber(result.number, true);
     if (result.won) {
-      center('猜中了！獎分翻倍', `開出 ${result.number >= 5 ? '大' : '小'}`);
-      message(`猜中！獎分翻倍為 ${format(state.bonus)}，可再比大小或按 Score 收分。`, 'success');
+      center(`猜中了！倍率 ×${result.multiplier}`, `開出 ${result.number}（${result.number >= 5 ? '大' : '小'}）`);
+      message(`開出 ${result.number}，猜中！原始獎分 ×${result.multiplier}＝${format(state.bonus)} 分，可繼續比大小或按 Score 收分。`, 'success');
     } else {
       stopSounds(); playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
-      message(`開出 ${result.number}，猜錯了，本次獎分歸零。請重新押分，開始下一輪。`);
+      message(`開出 ${result.number}，猜錯了，本次獎分歸零。押分已保留，可按 Spin 開始下一輪。`);
       highlight(activeIndex);
     }
   }, choice === 'big' ? 'Ding4' : 'Ding2');
@@ -399,7 +402,7 @@ updateRescue(state);
 saveState();
 render();
 if (state.bonus) {
-  center('比大小，獎分翻倍！', `${format(state.bonus)} 分等你收下`);
+  center('比大小，累計倍率！', `${format(state.bonus)} 分等你收下`);
   message('已恢復待領獎分：按 Big／Small 比大小，或按 Score 收分。', 'success');
 } else if (state.lastGuess) {
   center('差一點，下次再來', '本次獎分歸零');

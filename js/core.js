@@ -27,9 +27,10 @@ export const STORAGE_KEY = 'small-mary:v1';
 const blankBets = () => Array(8).fill(0);
 const integer = (n, max = 1e12) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 export const totalBet = state => state.bets.reduce((sum, n) => sum + n, 0);
+export const guessMultiplier = state => state.bonus ? Math.min(state.guesses + 1, 9) : 1;
 export function initialState() {
   return { version: 1, credits: 1000, bets: blankBets(), previousBets: blankBets(),
-    bonus: 0, guesses: 0, lastGuess: null, round: 0, pending: null, history: [], sound: true, rescueAt: null };
+    bonus: 0, guessBase: 0, guesses: 0, lastGuess: null, round: 0, pending: null, history: [], sound: true, rescueAt: null };
 }
 export function restoreState(raw) {
   try {
@@ -37,6 +38,7 @@ export function restoreState(raw) {
     const validBets = v => Array.isArray(v) && v.length === 8 && v.every(n => integer(n, 99));
     if (!s || s.version !== 1 || !integer(s.credits) || !integer(s.bonus) ||
       !integer(s.round) || !integer(s.guesses) || !validBets(s.bets) || !validBets(s.previousBets)) return null;
+    if (s.guessBase !== undefined && (!integer(s.guessBase) || (s.bonus > 0 && s.guessBase === 0))) return null;
     if (s.pending && (!integer(s.pending.index, 23) || !integer(s.pending.step) ||
       !validBets(s.pending.bets) || s.pending.bets.every(n => n === 0) ||
       typeof s.pending.id !== 'string' || s.pending.id.length > 100 || s.bonus !== 0)) return null;
@@ -45,7 +47,8 @@ export function restoreState(raw) {
     const history = s.history.slice(0, 12).filter(h => h && integer(h.round) &&
       typeof h.label === 'string' && h.label.length < 60 && integer(h.win) && integer(h.bet));
     return { version: 1, credits: s.credits, bets: [...s.bets], previousBets: [...s.previousBets],
-      bonus: s.bonus, guesses: s.guesses, round: s.round,
+      bonus: s.bonus, guessBase: s.guessBase ?? s.bonus,
+      guesses: s.guessBase === undefined && s.bonus ? 0 : s.guesses, round: s.round,
       lastGuess: s.lastGuess && integer(s.lastGuess.number, 9) && ['big', 'small'].includes(s.lastGuess.choice) && typeof s.lastGuess.won === 'boolean'
         ? { number: s.lastGuess.number, choice: s.lastGuess.choice, won: s.lastGuess.won } : null,
       pending: s.pending ? { ...s.pending, bets: [...s.pending.bets] } : null,
@@ -85,7 +88,7 @@ export function startSpin(s, rng = randomInt, id = globalThis.crypto.randomUUID(
   const cost = totalBet(s);
   if (!cost) throw new Error('先選一個喜歡的圖案押分');
   if (cost > s.credits) throw new Error('積分不足，請減少押分');
-  s.credits -= cost; s.round++; s.guesses = 0; s.lastGuess = null; s.rescueAt = null;
+  s.credits -= cost; s.round++; s.guesses = 0; s.guessBase = 0; s.lastGuess = null; s.rescueAt = null;
   s.previousBets = [...s.bets];
   s.pending = { id, index: rng(24), bets: [...s.bets], step: 0 };
   return s;
@@ -103,7 +106,7 @@ export function settleSpin(s, expectedId, expectedStep, rng = randomInt) {
   const multiplier = slotMultiplier(cell);
   const win = p.bets[symbolIndex] * multiplier;
   const label = `${cell.small ? '小' : ''}${symbol.name} ×${multiplier}`;
-  s.bonus = win; s.pending = null; s.bets = blankBets();
+  s.bonus = win; s.guessBase = win; s.pending = null;
   s.history.unshift({ round: s.round, label, win, bet: p.bets.reduce((a, b) => a + b, 0) });
   s.history = s.history.slice(0, 12);
   return { state: s, kind: win ? 'win' : 'miss', win, label };
@@ -111,7 +114,7 @@ export function settleSpin(s, expectedId, expectedStep, rng = randomInt) {
 export function collect(s) {
   if (s.pending || !s.bonus) throw new Error('目前沒有待領獎分');
   const amount = s.bonus;
-  s.credits += amount; s.bonus = 0; s.guesses = 0; s.lastGuess = null;
+  s.credits += amount; s.bonus = 0; s.guessBase = 0; s.guesses = 0; s.lastGuess = null;
   return { state: s, amount };
 }
 export function guess(s, choice, rng = randomInt) {
@@ -119,14 +122,16 @@ export function guess(s, choice, rng = randomInt) {
   if (!['big', 'small'].includes(choice)) throw new Error('請選擇大或小');
   const number = rng(10);
   const won = (number >= 5 ? 'big' : 'small') === choice;
-  s.guesses++; s.bonus = won ? s.bonus * 2 : 0;
+  const base = s.guessBase || s.bonus;
+  s.guesses++; s.bonus = won ? base * Math.min(s.guesses + 1, 9) : 0;
+  s.guessBase = won ? base : 0;
   s.lastGuess = { number, choice, won };
-  return { state: s, number, won };
+  return { state: s, number, won, multiplier: guessMultiplier(s) };
 }
 export function updateRescue(s, now = Date.now()) {
   if (s.credits || s.bonus || s.pending) { s.rescueAt = null; return false; }
   if (s.rescueAt === null) { s.rescueAt = now + 30000; return false; }
   if (now < s.rescueAt) return false;
-  s.credits = 60; s.bets = blankBets(); s.rescueAt = null;
+  s.credits = 60; s.rescueAt = null;
   return true;
 }

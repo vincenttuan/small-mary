@@ -7,8 +7,8 @@
 <meta name="description" content="原版彩虹機台小瑪莉，復古七段數字、跑燈與比大小。手機電腦都能玩。">
 <title>小瑪莉 BAR 台｜復古原版</title>
 <link rel="icon" href="./assets/images/Apple.png">
-<link rel="stylesheet" href="./css/player.css?v=retro6">
-<script type="module" src="./js/player.js?v=retro14"></script>
+<link rel="stylesheet" href="./css/player.css?v=retro7">
+<script type="module" src="./js/player.js?v=retro15"></script>
 </head>
 <body>
 <main class="app-shell">
@@ -19,12 +19,12 @@
     <div id="board" class="board" aria-label="24 格水果跑燈盤"></div>
     <output id="bonus" class="number-display bonus-display" aria-label="本次獎分" aria-live="polite"></output>
     <output id="credits" class="number-display credits-display" aria-label="目前積分" aria-live="polite"></output>
-    <div id="gamble-panel" class="central-message" hidden><strong id="center-title">比大小，獎分翻倍！</strong><span id="center-caption">Big 5–9　Small 0–4</span><span id="guess-count">已猜 0 次 · 可繼續挑戰</span></div>
+    <div id="gamble-panel" class="central-message" hidden><strong id="center-title">比大小，累計倍率！</strong><span id="center-caption">Big 5–9　Small 0–4</span><span id="guess-count">已猜 0 次 · 可繼續挑戰</span></div>
     <button id="center-big" class="center-choice big-choice" type="button" aria-label="中央 Big 猜大，5 到 9" disabled></button>
     <button id="center-small" class="center-choice small-choice" type="button" aria-label="中央 Small 猜小，0 到 4" disabled></button>
     <span id="big-light" class="round-light big-light" aria-hidden="true"></span>
     <span id="small-light" class="round-light small-light" aria-hidden="true"></span>
-    <output id="draw-number" class="number-display draw-number" aria-label="比大小開獎數字"></output>
+    <output id="draw-number" class="number-display draw-number" aria-label="本局獎分倍率"></output>
     <div id="bet-grid" class="bet-grid" aria-label="押分圖案"></div>
     <div id="rescue" class="rescue" hidden><img src="./assets/images/CopperPiggyBank.png" alt="補分小豬"><output id="rescue-digits" class="number-display"></output><span id="rescue-countdown" class="sr-only"></span></div>
     <button id="guess-big" class="arcade-button button-big" type="button" aria-label="Big 猜大，5 到 9" disabled></button>
@@ -36,19 +36,19 @@
     <div class="chip-selector" aria-label="每次押分"><span>每次</span><button type="button" data-chip="1" aria-pressed="true">1 分</button><button type="button" data-chip="5" aria-pressed="false">5 分</button><button type="button" data-chip="10" aria-pressed="false">10 分</button><button type="button" id="subtract" aria-pressed="false">減分</button></div>
     <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong></span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
   </section>
-  <p class="gamble-note">中獎後按 Big／Small 猜大小，猜對翻倍；<br>猜錯本次獎分歸零，可一直猜。Score 收分。</p>
+  <p class="gamble-note">中獎後按 Big／Small 猜大小，猜對倍率加一，最高 ×9；<br>猜錯本次獎分歸零，可一直猜。Score 收分。</p>
   <details class="history-card"><summary>最近開獎 <span id="round-count">0 局</span></summary><ol id="history"></ol></details>
   <footer>純娛樂積分 · 自動儲存進度</footer>
 </main>
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading"><div><span class="eyebrow">A LITTLE GUIDE TO GOOD LUCK</span><h2 id="rules-title">小瑪莉遊戲說明</h2></div><button type="button" id="close-rules" aria-label="關閉玩法">✕</button></div>
     <div class="dialog-body">
-      <p>每位玩家從 <strong>1,000 分</strong>開始。選擇每次加 1、5 或 10 分，再點圖案押分；每種最多 99 分，切換「減分」後點圖案可減少押分。按下開始後才扣除本局總押分。每輪結算後 8 格押分全部歸零，可按「重押上局」恢復；免費再轉期間則保留押分。</p>
+      <p>每位玩家從 <strong>1,000 分</strong>開始。選擇每次加 1、5 或 10 分，再點圖案押分；每種最多 99 分，切換「減分」後點圖案可減少押分。按下開始後才扣除本局總押分。每輪結算後保留 8 格押分，可直接開始下一輪；按「清除」才會歸零。</p>
       <h3>停中圖案，就按倍率領分</h3><div id="rules-payouts" class="rules-payouts"></div>
       <p>每次在 24 格中等機率抽選一格；<strong>大小圖案分別依上表倍率結算</strong>。獎分＝該圖案的押分 × 停格倍率，已扣押分不另行退回。停中未押分圖案則沒有獎分。</p>
       <p><strong>小蘋果共有 3 格：</strong>上排從左第 3 格、右側西瓜下方，以及下排從左第 5 格，均為 ×2；另外 2 格大蘋果為 ×5。</p>
       <p><strong>再轉一次：</strong>停中 ONCE MORE 保留本局押分免費再轉；連續停中就繼續再轉，直到停中圖案格。分級倍率與免費再轉是本網頁版採用的規則。</p>
-      <h3>收分，或挑戰猜大小</h3><p>有獎分時可直接收分；按底部或中央的 Big／Small 比大小。中央數字滾動後，對應燈號會亮起。可猜 <strong>小（0～4）</strong>、<strong>大（5～9）</strong>。每個數字機率相同，猜對獎分翻倍，猜錯本次待領獎分歸零。不限次數，只要還有獎分就能繼續猜，或隨時按 Score 收分。</p>
+      <h3>收分，或挑戰猜大小</h3><p>有獎分時可直接收分；按底部或中央的 Big／Small 比大小。中央顯示本局獎分倍率 ×1～×9，開獎數字顯示在下方訊息，對應燈號會亮起。可猜 <strong>小（0～4）</strong>、<strong>大（5～9）</strong>。每個數字機率相同，每猜對一次累計倍率加一，從原始獎分 ×1 升到 ×2、×3，最高 ×9，猜錯本次待領獎分歸零。不限次數，只要還有獎分就能繼續猜，或隨時按 Score 收分。</p>
       <h3>積分用完也能繼續</h3><p>積分歸零且無待領獎分時，小豬倒數 30 秒，自動送上 60 分。若只是本局押分超過餘額，可先減少押分或按「清除」。</p>
       <h3>存檔與操作</h3><p>進度、待領獎分及音效設定儲存在此瀏覽器。重新整理會接續已抽出的結果；不同裝置不共用進度。清除網站資料會重置遊戲。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
       <p class="rules-footnote">所有分數僅供遊戲娛樂，沒有金錢價值。</p>

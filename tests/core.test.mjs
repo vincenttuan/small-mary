@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOARD, SYMBOLS, initialState, restoreState, totalBet, setBet, clearBets, repeatBets,
-  startSpin, settleSpin, collect, guess, updateRescue, randomInt } from '../js/core.js';
+  startSpin, settleSpin, collect, guess, guessMultiplier, updateRescue, randomInt } from '../js/core.js';
 const spinning = (index = 3, amount = 10) => {
   const s = initialState(); setBet(s, 0, amount); startSpin(s, () => index, 'round-1'); return s;
 };
@@ -55,7 +55,7 @@ test('small BAR pays 50x and free spins preserve stakes until tiered settlement'
   assert.equal(s.credits, 990); assert.equal(totalBet(s), 10);
   const result = settleSpin(s, 'round-1', 1);
   assert.equal(result.win, 500); assert.equal(result.label, '小BAR ×50');
-  assert.equal(totalBet(s), 0);
+  assert.equal(totalBet(s), 10);
   collect(s); assert.equal(s.credits, 1490);
 });
 test('collect is idempotent by rejecting a second collection', () => {
@@ -66,17 +66,19 @@ test('collect is idempotent by rejecting a second collection', () => {
 test('unselected target has no payout and can start another round', () => {
   const s = spinning(0); const result = settleSpin(s, 'round-1', 0);
   assert.equal(result.kind, 'miss'); assert.equal(s.bonus, 0);
-  assert.equal(totalBet(s), 0); repeatBets(s);
+  assert.equal(totalBet(s), 10);
   startSpin(s, () => 0, 'next'); assert.equal(s.credits, 980);
 });
-test('all eight stakes reset after a round while previous stakes remain available', () => {
+test('all eight stakes survive settlement, collection and reload for the next round', () => {
   const s = initialState(); s.bets = [1, 2, 3, 4, 5, 6, 7, 8];
   startSpin(s, () => 3, 'clear-round'); settleSpin(s, 'clear-round', 0);
-  assert.deepEqual(s.bets, Array(8).fill(0));
+  assert.deepEqual(s.bets, [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(s.previousBets, [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(s.bonus, 100); collect(s);
-  assert.throws(() => startSpin(s));
-  repeatBets(s); assert.equal(totalBet(s), 36);
+  const restored = restoreState(JSON.stringify(s));
+  assert.deepEqual(restored.bets, s.bets);
+  startSpin(restored, () => 3, 'next-round'); assert.equal(restored.credits, 1028);
+  assert.equal(totalBet(restored), 36);
 });
 test('free-spin chains preserve stakes and do not charge again', () => {
   const s = spinning(9); const first = settleSpin(s, 'round-1', 0, () => 21);
@@ -85,7 +87,7 @@ test('free-spin chains preserve stakes and do not charge again', () => {
   assert.equal(settleSpin(s, 'round-1', 0).kind, 'stale');
   settleSpin(s, 'round-1', 1, () => 3); assert.equal(s.credits, 990);
   settleSpin(s, 'round-1', 2); assert.equal(s.bonus, 1000); assert.equal(s.round, 1);
-  assert.equal(totalBet(s), 0);
+  assert.equal(totalBet(s), 10);
   assert.equal(s.history.length, 1);
 });
 test('reload restores the original drawn result and prevents duplicate settlement', () => {
@@ -120,15 +122,33 @@ test('legacy saves retain credits and bonus when no guess display was stored', (
   assert.equal(restored.credits, 990); assert.equal(restored.bonus, 1000);
   assert.equal(restored.lastGuess, null);
 });
-test('guesses continue beyond three, survive every reload, and can be collected', () => {
+test('cumulative multiplier advances from 1 to 9, persists and remains capped on further guesses', () => {
   let s = wonState();
+  assert.equal(guessMultiplier(s), 1);
   for (let i = 1; i <= 12; i++) {
     const choice = i % 2 ? 'big' : 'small';
     guess(s, choice, () => choice === 'big' ? 8 : 2);
     s = restoreState(JSON.stringify(s));
-    assert.equal(s.guesses, i); assert.equal(s.bonus, 1000 * 2 ** i);
+    assert.equal(s.guesses, i); assert.equal(s.bonus, 1000 * Math.min(i + 1, 9));
+    assert.equal(guessMultiplier(s), Math.min(i + 1, 9)); assert.equal(s.guessBase, 1000);
   }
-  collect(s); assert.equal(s.credits, 4096990); assert.equal(s.guesses, 0);
+  collect(s); assert.equal(s.credits, 9990); assert.equal(s.guesses, 0);
+  assert.equal(guessMultiplier(s), 1); assert.equal(s.guessBase, 0);
+});
+
+test('old doubling saves keep their full bonus as the new multiplier base', () => {
+  const old = wonState(); delete old.guessBase; old.bonus = 8000; old.guesses = 3;
+  const s = restoreState(JSON.stringify(old));
+  assert.equal(s.bonus, 8000); assert.equal(s.guessBase, 8000); assert.equal(guessMultiplier(s), 1);
+  guess(s, 'big', () => 8); assert.equal(s.bonus, 16000); assert.equal(guessMultiplier(s), 2);
+});
+
+test('retained unaffordable bets block Spin until reduced or cleared', () => {
+  const s = initialState(); s.credits = 10; setBet(s, 0, 10);
+  startSpin(s, () => 0, 'empty'); settleSpin(s, 'empty', 0);
+  assert.equal(totalBet(s), 10); assert.throws(() => startSpin(s));
+  updateRescue(s, 0); updateRescue(s, 30000);
+  assert.equal(totalBet(s), 10); clearBets(s); assert.equal(totalBet(s), 0);
 });
 
 test('a loss after more than three guesses still returns to betting', () => {
