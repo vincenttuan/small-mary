@@ -1,6 +1,6 @@
 // Browser-decoded Run.mp3 duration, with MP3 encoder padding trimmed.
 // Used only if metadata is unavailable; audible playback always uses its own clock.
-export const RUN_DURATION_SECONDS = 5.825306;
+export const RUN_DURATION_SECONDS = 5.851429;
 
 export function wheelIndexAt(start, target, progress) {
   const p = Math.max(0, Math.min(1, progress));

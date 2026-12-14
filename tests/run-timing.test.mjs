@@ -41,7 +41,7 @@ test('media clock drives the wheel; wall time cannot finish an audible spin earl
   assert.equal(f.progress.at(-1), 1); assert.equal(f.sound.loop, false);
 });
 test('reaching nominal duration still waits for the media ended event', async () => {
-  const f = fixture(); f.sound.currentTime = f.sound.duration; f.tick(5826);
+  const f = fixture(); f.sound.currentTime = f.sound.duration; f.tick(RUN_DURATION_SECONDS * 1000 + 1);
   assert.ok(f.progress.at(-1) < 1);
   f.sound.finish(); await f.finished; assert.equal(f.progress.at(-1), 1);
 });
@@ -55,12 +55,12 @@ test('actual browser duration is used, including muted playback', async () => {
 });
 test('blocked playback uses the measured soundtrack duration instead of a short spin', async () => {
   const sound = new AudioStub(); sound.play = () => { throw new Error('Blocked'); };
-  const f = fixture(sound); f.tick(5824); assert.ok(f.progress.at(-1) < 1);
-  f.tick(5826); assert.equal((await f.finished).mode, 'silent'); assert.equal(f.progress.at(-1), 1);
+  const f = fixture(sound); f.tick(RUN_DURATION_SECONDS * 1000 - 1); assert.ok(f.progress.at(-1) < 1);
+  f.tick(RUN_DURATION_SECONDS * 1000 + 1); assert.equal((await f.finished).mode, 'silent'); assert.equal(f.progress.at(-1), 1);
 });
 test('failed media resumes a silent timeline from the last audible position', async () => {
   const f = fixture(); f.sound.currentTime = 2; f.tick(2000);
   f.sound.dispatchEvent(new Event('error')); assert.equal(f.sound.paused, true);
-  f.tick(5824); assert.ok(f.progress.at(-1) < 1);
-  f.tick(5826); assert.equal((await f.finished).mode, 'silent');
+  f.tick(RUN_DURATION_SECONDS * 1000 - 1); assert.ok(f.progress.at(-1) < 1);
+  f.tick(RUN_DURATION_SECONDS * 1000 + 1); assert.equal((await f.finished).mode, 'silent');
 });

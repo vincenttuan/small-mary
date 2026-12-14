@@ -1,6 +1,6 @@
 import { SYMBOLS, BOARD, STORAGE_KEY, initialState, restoreState, totalBet, setBet, slotMultiplier,
   clearBets, repeatBets, startSpin, settleSpin, collect, guess, updateRescue } from './core.js?v=retro5';
-import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro4';
+import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -75,7 +75,7 @@ const audio = new Map();
 function getSound(name) {
   let sound = audio.get(name);
   if (!sound) {
-    sound = new Audio(`./assets/sounds/${name}.mp3`);
+    sound = new Audio(`./assets/sounds/${name}.mp3${name === 'Run' ? '?v=louder1' : ''}`);
     sound.preload = 'auto';
     sound.hidden = true;
     sound.dataset.sound = name;
@@ -90,7 +90,7 @@ function playSound(name, loop = false) {
   try {
     const sound = getSound(name);
     sound.loop = loop;
-    sound.volume = name === 'Run' ? .22 : .45;
+    sound.volume = name === 'Run' ? 1 : .45;
     sound.currentTime = 0;
     const promise = sound.play();
     if (promise) promise.catch(() => {});
@@ -103,7 +103,7 @@ function stopSounds({ keepRun = false } = {}) {
   }
 }
 function syncWinReminder() {
-  const awaitingGuess = state.bonus > 0 && state.guesses === 0 && !state.pending;
+  const awaitingGuess = state.bonus > 0 && state.guesses < 3 && !state.pending;
   const shouldPlay = state.sound && !document.hidden && (awaitingGuess || reminderDuringGuess);
   const sound = audio.get('Bingo2B');
   if (!shouldPlay) {
@@ -216,12 +216,12 @@ function render() {
   $('spin').disabled = !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
   $('spin').classList.toggle('collect', !!state.bonus);
   $('spin').setAttribute('aria-label', state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
-  $('gamble-panel').hidden = (!state.bonus && !state.lastGuess && guessPreviewBonus === null) || !!state.pending || animating;
-  $('guess-count').textContent = `${state.guesses} / 3 次`;
+  $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating;
+  $('guess-count').textContent = `${state.bonus ? state.guesses : 0} / 3 次`;
   $('guess-small').disabled = $('guess-big').disabled = !state.bonus || state.guesses >= 3 || actionBusy || animating;
   $('center-big').disabled = $('center-small').disabled = $('guess-big').disabled;
   $('machine').classList.toggle('can-guess', !$('guess-big').disabled && !state.lastGuess);
-  if (guessPreviewBonus === null) showGuessNumber(state.lastGuess?.number ?? 0, !!state.lastGuess);
+  if (guessPreviewBonus === null) showGuessNumber(state.bonus ? state.lastGuess?.number ?? 0 : 0, !!state.bonus && !!state.lastGuess);
   $('rescue').hidden = state.rescueAt === null;
   if (state.rescueAt !== null) renderRescue();
   $('round-count').textContent = `${state.round} 局`;
@@ -270,7 +270,7 @@ async function animateTo(target) {
   const start = activeIndex < 0 ? 0 : activeIndex;
   stopSounds();
   const run = getSound('Run');
-  run.volume = .22;
+  run.volume = 1;
   run.muted = !state.sound || document.hidden;
   highlight(start);
   await playRunTimeline(run, progress => {
@@ -323,7 +323,7 @@ $('spin').addEventListener('click', async () => {
 async function onGuess(choice) {
   await act(async () => {
     guessPreviewBonus = state.bonus;
-    reminderDuringGuess = state.bonus > 0 && state.guesses === 0;
+    reminderDuringGuess = state.bonus > 0 && state.guesses < 3 && !state.pending;
     $('machine').classList.add('is-guessing');
     let result;
     try {
@@ -349,7 +349,7 @@ async function onGuess(choice) {
       message(state.guesses >= 3 ? `連過三關！按 Score 收下 ${format(state.bonus)} 分。` : `猜中！獎分翻倍為 ${format(state.bonus)}，可再比大小或按 Score 收分。`, 'success');
     } else {
       stopSounds(); playSound('NoBingo'); center('差一點，下次再來', `開出 ${result.number >= 5 ? '大' : '小'}，本次獎分歸零`);
-      message('猜錯了，本次獎分歸零；原有積分不受影響。');
+      message(`開出 ${result.number}，猜錯了，本次獎分歸零。請重新押分，開始下一輪。`);
       highlight(activeIndex);
     }
   }, choice === 'big' ? 'Ding4' : 'Ding2');
