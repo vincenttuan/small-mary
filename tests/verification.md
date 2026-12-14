@@ -79,3 +79,14 @@
 - 本機 http://localhost:4174/player.html 正常載入；未登入時所有押注／Spin／Big／Small 停用，Google 登入按鈕開啟正確專案的 Google 帳號選擇頁。外部瀏覽器與複製網址入口可見，瀏覽器錯誤紀錄為空。
 - Firebase 專案 small-mary-vincenttuan 已建立；Google 登入、授權網域與資料庫規則已部署。資料庫位於 asia-southeast1。
 - 完整 Google 帳號登入及手機 LINE → Chrome 真機流程尚待使用者確認。代選出版社帳號的動作被自動核准拒絕，未完成該帳號登入或建立其遊戲存檔。
+
+## 2026-12-15：全部中獎格音樂檢查
+
+- 找到潛在漏播原因：舊版 Bingo2B 在中獎後才建立 HTMLAudioElement，播放失敗的 Promise 被忽略。沒有蘋果或橘子的專屬靜音分支；無法僅由程式碼確認使用者手機當次失敗原因。
+- 修正為真實輸入事件解鎖 AudioContext、提前解碼中獎及收分音樂。播放失敗提供可見恢復按鈕。
+- npm test：78 項通過，逐格涵蓋所有 24 格、免費再轉、Big/Small 開獎不中斷、Score 切換、靜音／背景、慢載入取消與失敗重試。
+- 本機隔離測試頁使用實際 MP3、實際 AudioContext 與 AnalyserNode 測量音訊，無 Firebase 登入或玩家存檔操作。
+- 真實 Run 音軌 ended=true、duration=5.851429 後才開始中獎驗證。
+- 22 個圖案格皆播放 Bingo2B，RMS 約 0.0396～0.0435；其中 index 12 大橘子 0.0435、13 小橘子 0.0432、14 下方小蘋果 0.0435、22 大蘋果 0.0419、23 橘子 0.0435。兩個免費再轉格接續中獎也通過。
+- 重複同步不重建正在播放的音樂來源；Score 的 uDo RMS 0.0440，完成後停止。瀏覽器沒有錯誤紀錄。
+- 手機端仍需使用者實測，未宣稱已在實體 Android／iPhone 重現原始問題。

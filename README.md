@@ -66,3 +66,5 @@ Google 登入授權網域包含 vincenttuan.github.io 與 localhost。手機 LIN
 ## 素材
 
 assets/images、assets/sounds 來自使用者提供的「小瑪莉BAR台.rar」。原始素材保留，權利歸原權利人，本專案不另授予素材授權。ButtonBig-3d.png、ButtonSmall-3d.png、ButtonSpin-3d.png 僅去除按鈕外側背景，保留銀色底座、立體斜邊、陰影、文字及狀態顏色。
+
+中獎音樂使用 Web Audio：真實點按或鍵盤操作時同步 resume AudioContext，提前載入 Bingo2B.mp3 與 uDo.mp3，避免 Run 結束及雲端結算之後才建立新的音訊元素而遇到自動播放限制。所有圖案只依 bonus > 0 決定中獎提醒，不依水果位置區分。音樂載入／解鎖失敗時顯示「點一下恢復遊戲音樂」，不再靜默吞掉失敗。靜音、離開頁面或收分完成會取消待播放請求，避免較慢的音檔下載完成後突然補播。音樂來源與狀態記錄在機台的 data-music、data-music-status，便於診斷。

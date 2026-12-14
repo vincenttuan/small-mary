@@ -3,6 +3,7 @@ import { SYMBOLS, BOARD, initialState, totalBet, totalStake, placeBet, BET_COST,
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 import { bootAccountUI } from './account-ui.js?v=retro22';
 import { animateCollection } from './collection.js?v=retro20';
+import { createMusicPlayer, roundMusic } from './music.js?v=retro23';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -21,6 +22,21 @@ let activeIndex = -1;
 let animating = false;
 let actionBusy = false;
 let suppressStorageAnimation = false;
+const music = createMusicPlayer({ onStatus({ status, track }) {
+  $('machine').dataset.music = track || '';
+  $('machine').dataset.musicStatus = status;
+  const blocked = status === 'blocked' || status === 'error';
+  $('music-retry').hidden = !blocked;
+} });
+
+// Audio activation must happen during a real input event, before any await.
+document.addEventListener('click', event => {
+  if (event.isTrusted && !document.hidden && state.sound) music.unlock();
+}, { capture: true });
+document.addEventListener('keydown', event => {
+  if (event.isTrusted && !event.repeat && !document.hidden && state.sound) music.unlock();
+}, { capture: true });
+$('music-retry').addEventListener('click', () => music.unlock());
 
 // Capture real user clicks before a button handler disables the controls.
 // One touch produces one short pulse, independent of the sound setting.
@@ -71,29 +87,18 @@ function playSound(name, loop = false) {
   } catch { /* A browser audio restriction must never interrupt a round. */ }
 }
 function stopSounds({ keepRun = false } = {}) {
+  music.setTrack(null);
   for (const [name, sound] of audio) {
     if (keepRun && name === 'Run') continue;
     sound.pause(); sound.currentTime = 0;
   }
 }
 function syncWinReminder() {
-  const awaitingGuess = state.bonus > 0 && !state.pending;
-  const shouldPlay = state.sound && !document.hidden && (awaitingGuess || reminderDuringGuess);
-  const sound = audio.get('Bingo2B');
-  if (!shouldPlay) {
-    if (sound) { sound.pause(); sound.currentTime = 0; }
-  } else if (!sound || sound.paused) {
-    playSound('Bingo2B', true);
-  }
+  music.setTrack(roundMusic({ sound: state.sound, hidden: document.hidden,
+    bonus: state.bonus, pending: state.pending, guessing: reminderDuringGuess,
+    collecting: !!collectionPreview }));
 }
 function stopRun() { audio.get('Run')?.pause(); }
-function syncCollectionSound() {
-  if (!collectionPreview) return;
-  const sound = audio.get('uDo');
-  if (!state.sound || document.hidden) {
-    if (sound) { sound.pause(); sound.currentTime = 0; }
-  } else if (!sound || sound.paused) playSound('uDo', true);
-}
 
 function boardPosition(index) {
   if (index < 7) return [1, index + 1];
@@ -216,7 +221,6 @@ function render() {
     li.append(round, label, win); list.append(li);
   }
   syncWinReminder();
-  syncCollectionSound();
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
 }
@@ -233,6 +237,7 @@ async function act(action, sound = 'Click') {
 $('clear').addEventListener('click', () => act(async () => { await change(clearBets); message('押分已清除，未開局的押分已退回。'); }));
 $('repeat').addEventListener('click', () => act(async () => { await change(repeatBets); message('已放好上局押分，準備開始！'); }));
 $('sound').addEventListener('click', async () => {
+  if (!state.sound) music.unlock();
   try {
     if (accountReady && connected) await change(s => { s.sound = !s.sound; });
     else { state.sound = !state.sound; render(); }
