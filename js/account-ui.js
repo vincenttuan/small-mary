@@ -1,11 +1,11 @@
-import { connectAccount } from './account.js?v=fast2';
-import { setupLeaderboard } from './leaderboard-ui.js?v=retro28';
+import { connectAccount } from './account.js?v=fast4';
+import { setupLeaderboard } from './leaderboard-ui.js?v=fast4';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
   let account;
-  const leaderboard = setupLeaderboard({ document });
+  const leaderboard = setupLeaderboard({ document, onVisibility: visible => account?.watchLeaderboard(visible) });
   function showError(error) {
     const messages = {
       'auth/popup-blocked': '請允許 Google 登入視窗，並使用外部 Chrome 或 Safari 開啟。',
@@ -67,6 +67,7 @@ export async function bootAccountUI(callbacks) {
       },
     });
     callbacks.onReady(account);
+    account.watchLeaderboard($('leaderboard-dialog').open);
     $('login').disabled = false; $('login').textContent = '使用 Google 帳號登入';
   } catch (error) {
     showError(error); callbacks.onError(error);

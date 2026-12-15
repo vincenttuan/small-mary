@@ -1,10 +1,13 @@
 import { countryLabel, googleAvatar } from './leaderboard.js?v=retro28';
 
-export function setupLeaderboard({ document }) {
+export function setupLeaderboard({ document, onVisibility = () => {} }) {
   const $ = id => document.getElementById(id);
   const dialog = $('leaderboard-dialog');
   let uid = null, rows = [];
-  $('leaderboard-open').addEventListener('click', () => dialog.showModal());
+  $('leaderboard-open').addEventListener('click', () => {
+    dialog.showModal(); draw(); onVisibility(true);
+  });
+  dialog.addEventListener('close', () => onVisibility(false));
   $('leaderboard-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
@@ -12,6 +15,7 @@ export function setupLeaderboard({ document }) {
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
   });
   function draw() {
+    if (!dialog.open) return;
     $('leaderboard-body').replaceChildren();
     const showCountry = rows.some(entry => countryLabel(entry.country));
     $('leaderboard-country').hidden = !showCountry;

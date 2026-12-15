@@ -2,6 +2,8 @@ import { firebaseConfig } from './firebase-config.js?v=retro21';
 import { readAccount, isDeveloper } from './account-state.js?v=retro27';
 import { rankLeaderboard } from './leaderboard.js?v=retro28';
 import { needsAccountOpen } from './account-loading.js?v=fast1';
+import { createCooldownGate } from './cooldown-gate.js?v=fast1';
+import { createCommandConfirmation } from './command-confirmation.js?v=fast1';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -13,6 +15,21 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   let currentUser = null, generation = 0, revision = -1, pendingRequest = null;
   let stopWatching, stopLeaderboard, connected = false, enabled = false, endpoint = '';
   let serviceStatus = null;
+  const cooldown = createCooldownGate();
+  const confirmation = createCommandConfirmation();
+  let leaderboardRequested = false;
+  function watchLeaderboard(visible) {
+    leaderboardRequested = visible;
+    stopLeaderboard?.(); stopLeaderboard = null;
+    if (!visible || !currentUser || revision < 0) return;
+    const session = generation;
+    stopLeaderboard = dbSdk.onValue(dbSdk.query(dbSdk.ref(db, 'leaderboard'), dbSdk.orderByChild('credits'), dbSdk.limitToLast(100)), snapshot => {
+      if (session === generation) onLeaderboard(rankLeaderboard(snapshot.val()));
+    }, () => { if (session === generation) onLeaderboard(null, '排行榜暫時無法載入，請關閉後重開再試。'); });
+  }
+  dbSdk.onValue(dbSdk.ref(db, '.info/serverTimeOffset'), snapshot => {
+    cooldown.clockOffset(snapshot.val());
+  });
   function updateService(status) {
     serviceStatus = status;
     enabled = status?.gameEnabled === true || (status?.developerTesting === true && isDeveloper(currentUser));
@@ -28,7 +45,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   dbSdk.onValue(dbSdk.ref(db, 'serviceStatus'), snapshot => {
     updateService(snapshot.val());
   });
-  async function execute(command) {
+  async function execute(command, shouldRetry = () => true) {
     const player = currentUser, session = generation;
     if (!player || !endpoint) throw new Error('免費安全後端尚未完成部署，存檔已保留。');
     // A transport retry reuses the exact request ID and expected revision.
@@ -48,13 +65,14 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         return payload.data;
       }
       catch (error) {
-        if (attempt || (error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code))) throw error;
+        if (!shouldRetry() || attempt || (error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code))) throw error;
       }
     }
   }
   authSdk.onAuthStateChanged(auth, async user => {
     const session = ++generation;
     stopWatching?.(); stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
+    cooldown.reset(); confirmation.reset();
     updateService(serviceStatus);
     onSession(null, !!user);
     if (!user) return;
@@ -62,9 +80,6 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       if (!user.emailVerified || !user.providerData.some(provider => provider.providerId === 'google.com')) throw new Error('請使用已驗證的 Google 帳號登入。');
       currentUser = user;
       onSession({ uid: user.uid, name: user.displayName || '玩家', developer: isDeveloper(user) }, false);
-      stopLeaderboard = dbSdk.onValue(dbSdk.query(dbSdk.ref(db, 'leaderboard'), dbSdk.orderByChild('credits'), dbSdk.limitToLast(100)), snapshot => {
-        if (session === generation) onLeaderboard(rankLeaderboard(snapshot.val()));
-      }, () => { if (session === generation) onLeaderboard(null, '排行榜暫時無法載入，請重新整理再試。'); });
       const [statusSnapshot, savedSnapshot] = await Promise.all([
         dbSdk.get(dbSdk.ref(db, 'serviceStatus')),
         dbSdk.get(dbSdk.ref(db, `players/${user.uid}`)),
@@ -73,21 +88,27 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       if (session !== generation) return;
       updateService(status);
       if (!enabled) throw new Error(status?.message || '安全升級中，存檔已保留。');
+      cooldown.observe(saved);
       const opened = needsAccountOpen(saved, user)
         ? await execute({ action: 'open', args: {}, requestId: crypto.randomUUID() })
         : { state: readAccount(saved), revision: saved.revision };
       if (session !== generation) return;
+      cooldown.reply(opened);
       revision = opened.revision; onState(opened.state, revision);
       stopWatching = dbSdk.onValue(dbSdk.ref(db, `players/${user.uid}`), snapshot => {
         if (session !== generation) return;
         try {
           const record = snapshot.val(); revision = Math.max(revision, record.revision);
+          cooldown.observe(record);
+          confirmation.observe(record);
           onState(readAccount(record), record.revision);
         } catch (error) { onError(error); }
       }, error => { if (session === generation) onError(error); });
+      watchLeaderboard(leaderboardRequested);
     } catch (error) { if (session === generation) onError(error); }
   });
   return {
+    watchLeaderboard,
     login() {
       const provider = new authSdk.GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' });
       return authSdk.signInWithPopup(auth, provider);
@@ -101,19 +122,29 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         signature, command: { action, args, revision, requestId: crypto.randomUUID() },
       };
       const request = pendingRequest;
+      let completed = false;
       try {
-        const response = await execute(request.command);
+        await cooldown.wait(() => {
+          if (session !== generation || !currentUser) throw new Error('帳號狀態已變更，請重新操作。');
+          if (!connected || !enabled) throw new Error('目前暫停遊戲，請稍後重試。');
+        });
+        const response = await confirmation.confirm(request.command, () => {
+          if (session !== generation) throw new Error('帳號狀態已變更，請重新操作。');
+          return execute(request.command, () => !completed);
+        });
         if (session !== generation) throw new Error('帳號狀態已變更，請重新操作。');
-        pendingRequest = null; revision = Math.max(revision, response.revision);
+        cooldown.reply(response);
+        if (pendingRequest === request) pendingRequest = null;
+        revision = Math.max(revision, response.revision);
         if (response.receiptRevision !== response.revision) {
           onState(response.state, response.revision);
           throw new Error('先前操作已完成，已同步最新餘額，請重新選擇操作。');
         }
         return response;
       } catch (error) {
-        if (error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code)) pendingRequest = null;
+        if (pendingRequest === request && error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code)) pendingRequest = null;
         throw error;
-      }
+      } finally { completed = true; }
     },
   };
 }

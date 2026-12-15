@@ -43,7 +43,7 @@ function fixture(won) {
   vm.runInContext(handler, context);
   return { network, sound, cooldown, ui, run: () => context.onGuess('big') };
 }
-for (const won of [true, false]) test(`confirmed ${won ? 'win' : 'loss'} is revealed at Run end before the next-action cooldown`, async () => {
+for (const won of [true, false]) test(`confirmed ${won ? 'win' : 'loss'} reveals and unlocks at Run end without a UI cooldown`, async () => {
   const f = fixture(won), done = f.run();
   f.network.resolve(); await flush();
   assert.equal(f.ui.bonus, 10); assert.equal(f.ui.cooldownStarted, false);
@@ -52,8 +52,8 @@ for (const won of [true, false]) test(`confirmed ${won ? 'win' : 'loss'} is reve
   assert.ok(f.ui.messages.at(-1).includes(won ? '猜中' : '猜錯'));
   assert.equal(f.ui.number, won ? 9 : 2);
   assert.equal(f.ui.lostSound, !won);
-  assert.equal(f.ui.cooldownStarted, true); assert.equal(f.ui.busy, true);
-  f.cooldown.resolve(); await done; assert.equal(f.ui.busy, false);
+  assert.equal(f.ui.cooldownStarted, false);
+  await done; assert.equal(f.ui.busy, false);
 });
 test('a genuinely late server result remains unknown until confirmed, then reveals before cooldown', async () => {
   const f = fixture(true), done = f.run();
@@ -62,6 +62,5 @@ test('a genuinely late server result remains unknown until confirmed, then revea
   assert.ok(f.ui.messages.at(-1).includes('等待伺服器'));
   f.network.resolve(); await flush();
   assert.equal(f.ui.bonus, 20); assert.ok(f.ui.messages.at(-1).includes('猜中'));
-  assert.equal(f.ui.busy, true);
-  f.cooldown.resolve(); await done;
+  await done; assert.equal(f.ui.busy, false);
 });

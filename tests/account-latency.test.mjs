@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+import { readAccount, isDeveloper } from '../js/account-state.js';
+import { needsAccountOpen } from '../js/account-loading.js';
+import { rankLeaderboard } from '../js/leaderboard.js';
+import { createCommandConfirmation } from '../js/command-confirmation.js';
+import { createCooldownGate } from '../js/cooldown-gate.js';
+import { applyCommand } from '../server/engine.js';
+
+// Exercise production account wiring with mocked transports, never real players.
+const source = (await readFile(new URL('../js/account.js', import.meta.url), 'utf8'))
+  .replace(/^import .*;\r?\n/gm, '').replace('export async function', 'async function')
+  .replace('import(sdk + file)', 'loadSdk(file)');
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+
+async function fixture() {
+  let authChanged, id = 0, clock = 1000;
+  const user = { uid: 'synthetic-player', email: 'player@example.com', emailVerified: true,
+    providerData: [{ providerId: 'google.com' }], getIdToken: async () => 'test-token' };
+  let record = applyCommand(null, { action: 'open', args: {}, requestId: 'initial-request-id' }, user, { now: clock }).record;
+  const status = { gameEnabled: true, apiUrl: 'https://script.google.com/macros/s/test-deployment/exec' };
+  const listeners = new Map(), calls = [], states = [], reads = [];
+  const snapshot = value => ({ val: () => value });
+  const emit = (path, value) => listeners.get(path)?.(snapshot(value));
+  const sdk = {
+    'firebase-app.js': { initializeApp() {} },
+    'firebase-auth.js': { getAuth() {}, setPersistence: async () => {}, onAuthStateChanged: (_, fn) => { authChanged = fn; } },
+    'firebase-database.js': {
+      getDatabase() {}, ref: (_, path) => path, query: path => path, orderByChild() {}, limitToLast() {},
+      get: async path => { reads.push(path); return snapshot(path === 'serviceStatus' ? status : record); },
+      onValue: (path, fn) => {
+        listeners.set(path, fn);
+        if (path === '.info/connected') fn(snapshot(true));
+        if (path === '.info/serverTimeOffset') fn(snapshot(0));
+        if (path === 'serviceStatus') fn(snapshot(status));
+        if (path === 'players/synthetic-player') fn(snapshot(record));
+        return () => listeners.delete(path);
+      },
+    },
+  };
+  const context = vm.createContext({ readAccount, isDeveloper, needsAccountOpen, rankLeaderboard,
+    createCommandConfirmation, createCooldownGate: () => createCooldownGate({ wallNow: () => clock, now: () => clock,
+      sleep: async ms => { clock += ms; } }),
+    firebaseConfig: {}, loadSdk: file => sdk[file],
+    document: { getElementById: () => ({}) }, crypto: { randomUUID: () => `unique-request-${++id}` },
+    AbortSignal: { timeout() {} },
+    fetch: (url, options) => { const http = deferred(); calls.push({ http, command: JSON.parse(options.body).command }); return http.promise; },
+  });
+  vm.runInContext(source + '\nglobalThis.connect = connectAccount;', context);
+  const service = await context.connect({ onSession() {}, onState: (state, revision) => states.push({ state, revision }),
+    onConnection() {}, onError: error => { throw error; } });
+  await authChanged(user);
+  return { service, calls, states, reads, listeners,
+    commit(index, draw = 3) {
+      const command = calls[index].command;
+      const applied = applyCommand(record, command, user, { now: clock, draw, roundId: `server-round-${index}-identifier` });
+      record = applied.record; emit('players/synthetic-player', record); return applied;
+    },
+    advance(ms) { clock += ms; },
+    logout: () => authChanged(null),
+  };
+}
+
+test('existing credits load without RPC or leaderboard work; leaderboard subscribes only when opened', async () => {
+  const f = await fixture();
+  assert.equal(f.calls.length, 0); assert.equal(f.states.at(-1).state.credits, 500);
+  assert.equal(f.listeners.has('leaderboard'), false);
+  f.service.watchLeaderboard(true); assert.equal(f.listeners.has('leaderboard'), true);
+  f.service.watchLeaderboard(false); assert.equal(f.listeners.has('leaderboard'), false);
+});
+
+test('Spin and guess use committed snapshots while old HTTP replies remain pending; no late retry', async () => {
+  const f = await fixture();
+  f.advance(300);
+  const spin = f.service.change('playSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] });
+  await flush(); assert.equal(f.calls.length, 1);
+  f.commit(0); const won = await spin;
+  assert.equal(won.state.bonus, 100); assert.equal(won.receiptRevision, 1);
+  const guess = f.service.change('guess', { choice: 'big' });
+  await flush(); assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1].command.revision, 1);
+  f.commit(1, 9); assert.equal((await guess).state.bonus, 200);
+  f.calls[0].http.reject(new Error('old connection lost'));
+  f.calls[1].http.reject(new Error('old connection lost'));
+  await flush(); assert.equal(f.calls.length, 2);
+});
+
+test('sign out cancels receipt waiting and late HTTP cannot publish old account state', async () => {
+  const f = await fixture(); f.advance(300);
+  const spin = f.service.change('playSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] });
+  const rejected = assert.rejects(spin, /帳號狀態已變更/);
+  await flush(); await f.logout(); await rejected;
+  const count = f.states.length;
+  f.calls[0].http.resolve({ ok: true, json: async () => ({ ok: true, data: { state: { credits: 9999 }, revision: 50 } }) });
+  await flush(); assert.equal(f.states.length, count);
+  assert.equal(f.listeners.has('players/synthetic-player'), false);
+});
