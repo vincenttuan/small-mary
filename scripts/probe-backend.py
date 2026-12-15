@@ -20,6 +20,8 @@ for name, payload, expected in [
     ('missing-token', {'command': command}, 'unauthenticated'),
     ('forged-token', {'command': command, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
     ('injected-score', {'command': {**command, 'args': {'credits': 999999}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
+    ('selected-spin-requires-auth', {'command': {**command, 'action': 'spinSelection', 'revision': 0, 'args': {'bets': [1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
+    ('negative-bet-count', {'command': {**command, 'action': 'spinSelection', 'revision': 0, 'args': {'bets': [-1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
 ]:
     result, cors = request(payload)
     assert result.get('ok') is False and result.get('error', {}).get('code') == expected, result
