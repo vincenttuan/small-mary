@@ -227,7 +227,7 @@ class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new GameError(code, message); };
-const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 function identityFromAuth(auth) {
   if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
     fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
@@ -244,10 +244,10 @@ function validateCommand(command) {
       Object.keys(args).length !== specs[action].length || Object.keys(args).some(key => !specs[action].includes(key))) fail('invalid-argument', '操作參數不正確。');
   if (action !== 'open' && (!Number.isSafeInteger(revision) || revision < 0)) fail('invalid-argument', '缺少存檔版本。');
   if (action === 'bet' && (!Number.isInteger(args.index) || args.index < 0 || args.index > 7)) fail('invalid-argument', '押注圖案錯誤。');
-  if (action === 'spinSelection' && (!Array.isArray(args.bets) || args.bets.length !== 8 || !args.bets.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) fail('invalid-argument', '押注次數錯誤。');
+  if (['spinSelection', 'playSelection'].includes(action) && (!Array.isArray(args.bets) || args.bets.length !== 8 || !args.bets.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) fail('invalid-argument', '押注次數錯誤。');
   if (action === 'guess' && !['big', 'small'].includes(args.choice)) fail('invalid-argument', '請選擇大或小。');
   if (action === 'sound' && typeof args.enabled !== 'boolean') fail('invalid-argument', '音效設定錯誤。');
-  if (action === 'settle' && (typeof args.id !== 'string' || args.id.length > 100 || !Number.isSafeInteger(args.step) || args.step < 0)) fail('invalid-argument', '局號錯誤。');
+  if (['settle', 'continuePlay'].includes(action) && (typeof args.id !== 'string' || args.id.length > 100 || !Number.isSafeInteger(args.step) || args.step < 0)) fail('invalid-argument', '局號錯誤。');
   return command;
 }
 function applyCommand(current, command, user, { now = Date.now(), draw, roundId } = {}) {
@@ -274,12 +274,28 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
     if (!Number.isInteger(draw) || draw < 0 || draw >= max) fail('internal', '伺服器抽選未準備完成。');
     return draw;
   };
+  const finishPlay = () => {
+    const pending = game.pending, index = pending.index;
+    if (BOARD[index].id === 'again') result = { kind: 'again', index, win: 0 };
+    else { const { state, ...details } = settleSpin(game, pending.id, pending.step, rng); result = { ...details, index }; }
+    lockedUntil = now + RUN_MS;
+  };
   try {
     switch (action) {
       case 'open': break;
       case 'bet': placeBet(game, args.index); break;
       case 'clear': clearBets(game); break;
       case 'repeat': repeatBets(game); break;
+      case 'playSelection':
+        if (typeof roundId !== 'string' || roundId.length < 16) fail('internal', '缺少伺服器局號。');
+        selectBets(game, args.bets); startSpin(game, rng, roundId);
+        game.pending.fastFlow = true; finishPlay(); break;
+      case 'continuePlay': {
+        const pending = game.pending;
+        if (!pending?.fastFlow || pending.id !== args.id || pending.step !== args.step || BOARD[pending.index].id !== 'again') fail('failed-precondition', '免費再轉局號不符或已完成。');
+        game.pending = { ...pending, index: rng(24), step: pending.step + 1 };
+        finishPlay(); break;
+      }
       case 'spinSelection':
         selectBets(game, args.bets);
         // Selection and draw commit together; the client never supplies money or outcomes.
@@ -438,13 +454,12 @@ function verifyBackendRuntime() {
   act('open'); check(readAccount(record).credits === 500, 'welcome');
   act('bet', { index: 0 }); check(readAccount(record).credits === 495, 'bet');
   act('clear'); check(readAccount(record).credits === 500, 'refund');
-  act('spinSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] }, 3);
+  check(act('playSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] }, 3).win === 100, 'immediate BAR payout');
   let rejected = false;
-  try { applyCommand(record, { action: 'settle', args: { id: record.game.pending.id, step: 0 }, revision: record.revision, requestId: 'runtime_early_settlement' }, user, { now: now + 110, draw: 0 }); }
+  try { applyCommand(record, { action: 'collect', args: {}, revision: record.revision, requestId: 'runtime_early_collection' }, user, { now: now + 110, draw: 0 }); }
   catch (error) { rejected = error.code === 'failed-precondition'; }
   check(rejected, 'Run cooldown');
   now += RUN_MS;
-  check(act('settle', { id: record.game.pending.id, step: 0 }).win === 100, 'BAR payout');
   check(act('guess', { choice: 'big' }, 9).won === true, 'guess');
   now += RUN_MS;
   check(act('collect').amount === 200 && readAccount(record).credits === 695, 'collection');

@@ -40,6 +40,36 @@ test('selected spin replaces legacy reserved bets without charging them twice', 
   h.act('spinSelection', { bets: [2,0,0,0,0,0,0,0] }, 3);
   assert.equal(h.record.game.credits, 490); assert.equal(h.record.game.reservedBet, 0);
 });
+
+test('resolved play returns authoritative winnings in the same response and blocks early collection', () => {
+  const h = harness(); h.act('open'); h.advance(110);
+  const command = h.command('playSelection', { bets: [2,0,0,0,0,0,0,0] });
+  const result = h.run(command, 3);
+  assert.equal(result.result.index, 3); assert.equal(result.result.win, 200);
+  assert.equal(h.record.game.credits, 490); assert.equal(h.record.game.bonus, 200); assert.equal(h.record.game.pending, null);
+  assert.throws(() => h.act('collect'), /Run/);
+  assert.equal(h.run(command, 0).duplicate, true); assert.equal(h.record.game.bonus, 200);
+  h.advance(RUN_MS); assert.equal(h.act('collect').result.amount, 200);
+  assert.equal(h.record.game.credits, 690);
+});
+test('free continuation is server-owned, timed, replay-safe and never charges another stake', () => {
+  const h = harness(); h.act('open');
+  assert.equal(h.act('playSelection', { bets: [1,0,0,0,0,0,0,0] }, 9).result.kind, 'again');
+  const args = { id: h.record.game.pending.id, step: 0 };
+  assert.throws(() => h.act('continuePlay', args, 3), /Run/);
+  h.advance(RUN_MS); const next = h.command('continuePlay', args);
+  assert.equal(h.run(next, 3).result.win, 100);
+  assert.equal(h.record.game.credits, 495); assert.equal(h.record.game.pending, null);
+  assert.equal(h.run(next, 0).duplicate, true);
+  h.advance(RUN_MS); assert.throws(() => h.act('continuePlay', args, 3), /局號/);
+});
+test('resolved play still rejects client payouts, insufficient funds and unstarted continuations', () => {
+  const h = harness(); h.act('open');
+  assert.throws(() => h.act('playSelection', { bets: [99,99,0,0,0,0,0,0] }, 3), /不足/);
+  assert.throws(() => h.act('playSelection', { bets: [1,0,0,0,0,0,0,0], win: 9999 }, 3), /參數/);
+  assert.throws(() => h.act('continuePlay', { id: 'invented', step: 0 }, 3), /局號/);
+  assert.equal(h.record.game.credits, 500);
+});
 test('only verified Google identities and allowlisted action fields are accepted', () => {
   for (const auth of [null, { uid: 'x', token: {} }, { uid: 'x', token: { email_verified: true, firebase: { sign_in_provider: 'password' } } }]) assert.throws(() => identityFromAuth(auth));
   const h = harness(); h.act('open');

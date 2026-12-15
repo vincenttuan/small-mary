@@ -25,13 +25,12 @@ function verifyBackendRuntime() {
   act('open'); check(readAccount(record).credits === 500, 'welcome');
   act('bet', { index: 0 }); check(readAccount(record).credits === 495, 'bet');
   act('clear'); check(readAccount(record).credits === 500, 'refund');
-  act('spinSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] }, 3);
+  check(act('playSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] }, 3).win === 100, 'immediate BAR payout');
   let rejected = false;
-  try { applyCommand(record, { action: 'settle', args: { id: record.game.pending.id, step: 0 }, revision: record.revision, requestId: 'runtime_early_settlement' }, user, { now: now + 110, draw: 0 }); }
+  try { applyCommand(record, { action: 'collect', args: {}, revision: record.revision, requestId: 'runtime_early_collection' }, user, { now: now + 110, draw: 0 }); }
   catch (error) { rejected = error.code === 'failed-precondition'; }
   check(rejected, 'Run cooldown');
   now += RUN_MS;
-  check(act('settle', { id: record.game.pending.id, step: 0 }).win === 100, 'BAR payout');
   check(act('guess', { choice: 'big' }, 9).won === true, 'guess');
   now += RUN_MS;
   check(act('collect').amount === 200 && readAccount(record).credits === 695, 'collection');
