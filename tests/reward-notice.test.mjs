@@ -5,7 +5,7 @@ const id = 'reopening-20261216';
 const rewards = { [id]: { id, amount: 200, beforeCredits: 300, afterCredits: 500, at: 1000, revision: 2 } };
 function fixture(storage = new Map(), reducedMotion = false) {
   let n = 0, sounds = 0;
-  const frames = new Map(), elements = new Map();
+  const frames = new Map(), elements = new Map(), timers = new Map();
   const el = id => {
     if (!elements.has(id)) {
       const listeners = {};
@@ -17,9 +17,10 @@ function fixture(storage = new Map(), reducedMotion = false) {
   const notice = createRewardNotice({ document: { getElementById: el },
     storage: { getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v) },
     reducedMotion: () => reducedMotion, celebrate: () => sounds++,
+    setTimer: (fn, ms) => { timers.set(++n, { fn, ms }); return n; }, clearTimer: id => timers.delete(id),
     requestFrame: fn => { frames.set(++n, fn); return n; }, cancelFrame: key => frames.delete(key) });
   notice.session('user-a'); notice.update(rewards);
-  return { notice, el, frames, storage, sounds: () => sounds,
+  return { notice, el, frames, timers, storage, sounds: () => sounds,
     tick(time) { const active = [...frames.values()]; frames.clear(); active.forEach(fn => fn(time)); } };
 }
 test('reward notification waits for idle state and animates the confirmed receipt without changing credits', () => {
@@ -31,6 +32,21 @@ test('reward notification waits for idle state and animates the confirmed receip
   f.notice.update(structuredClone(rewards)); f.tick(1200);
   assert.equal(f.el('reward-count').textContent, '500'); assert.equal(rewards[id].afterCredits, 500);
   assert.equal(f.frames.size, 0); assert.equal(f.sounds(), 1);
+});
+
+test('confirmed daily check-in animates 150 points and automatically closes without another claim', () => {
+  const f = fixture(); f.notice.update(null);
+  f.notice.session('daily-player');
+  const receipt = { id: 'daily-2026-12-16', day: '2026-12-16', amount: 150,
+    beforeCredits: 500, afterCredits: 650, at: Date.parse('2026-12-16T00:00:00Z'), revision: 2 };
+  f.notice.daily(receipt); f.notice.flush({ ready: true, currentCredits: 650 });
+  assert.equal(f.el('reward-plus').textContent, '＋150');
+  assert.equal(f.el('reward-title').textContent, '每日打卡成功！');
+  f.tick(0); f.tick(1200); assert.equal(f.el('reward-count').textContent, '650');
+  const timer = [...f.timers.values()][0]; assert.equal(timer.ms, 6000); timer.fn();
+  assert.equal(f.el('reward-dialog').open, false); assert.equal(f.timers.size, 0);
+  f.notice.daily(receipt); f.notice.flush({ ready: true, currentCredits: 650 });
+  assert.equal(f.el('reward-dialog').open, false);
 });
 test('refresh and repeated snapshots never replay a seen notice; another account gets its own notice', () => {
   const f = fixture(); f.notice.flush({ ready: true, currentCredits: 500 }); f.el('reward-close').click();

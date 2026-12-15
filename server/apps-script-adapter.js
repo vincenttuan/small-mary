@@ -62,6 +62,7 @@ function doPost(event) {
     if (!lock.tryLock(5000)) throw new GameError('resource-exhausted', '目前較忙，請稍後重試同一操作。');
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
+    if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
     const properties = PropertiesService.getScriptProperties();
     const day = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
     const usage = JSON.parse(properties.getProperty('DAILY_USAGE') || '{}');

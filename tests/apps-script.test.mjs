@@ -125,3 +125,30 @@ test('HTTP endpoint rejects all administrative grant and reopen commands', () =>
   }
   assert.equal(f.store.players.tester.game.credits, 500);
 });
+
+test('daily feature requires runtime verification; HTTP retry cannot double-credit a committed claim', () => {
+  const f = fixture(); f.post(command('open')); f.advance(200);
+  assert.equal(f.post(command('checkIn', 0)).error.code, 'unavailable');
+  assert.throws(() => f.context.enableDailyCheckIn(), /隔離驗收/);
+  f.context.verifyBackendRuntime(); f.context.enableDailyCheckIn();
+  assert.equal(f.store.serviceStatus.dailyCheckInEnabled, true);
+  const claim = command('checkIn', 0); f.loseReply(); assert.equal(f.post(claim).ok, false);
+  const retry = f.post(claim);
+  assert.equal(retry.ok, true); assert.equal(retry.data.duplicate, true);
+  assert.equal(f.store.players.tester.game.credits, 650); assert.equal(f.store.leaderboard.tester.credits, 650);
+  assert.equal(f.store.auditEvents.tester.checkIn_request_000000000001.result.amount, 150);
+  f.advance(200); assert.equal(f.post(command('checkIn', 1, {}, 'other-tab')).error.code, 'already-exists');
+  assert.equal(f.store.players.tester.game.credits, 650);
+});
+
+test('daily claims still require Google identity and reject client dates, amounts and user IDs', () => {
+  const f = fixture(); f.store.serviceStatus.dailyCheckInEnabled = true;
+  f.post(command('open')); f.advance(200);
+  assert.equal(f.post(command('checkIn', 0), 'forged.token.signature').error.code, 'unauthenticated');
+  for (const args of [{ amount: 9000 }, { day: '2099-01-01' }, { uid: 'victim' }]) {
+    assert.equal(f.post(command('checkIn', 0, args)).error.code, 'invalid-argument');
+  }
+  f.store.serviceStatus.gameEnabled = false;
+  assert.equal(f.post(command('checkIn', 0)).error.code, 'unavailable');
+  assert.equal(f.store.players.tester.game.credits, 500);
+});

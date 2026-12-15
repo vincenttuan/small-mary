@@ -220,6 +220,23 @@ function refillDeveloperAccount(record, user) {
   return changeAccount(record, game => { game.credits = 500; }).record;
 }
 
+// js/daily-check-in.js
+const DAILY_POINTS = 150;
+function taipeiDay(timestamp) {
+  if (!Number.isFinite(timestamp) || timestamp < 0) throw new Error('日期無法確認。');
+  return new Date(timestamp + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+function dailyReceipt(value) {
+  if (!value || value.amount !== DAILY_POINTS || !/^\d{4}-\d{2}-\d{2}$/.test(value.day || '') ||
+      value.id !== `daily-${value.day}` || ![value.at, value.revision, value.beforeCredits, value.afterCredits].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      value.afterCredits !== value.beforeCredits + DAILY_POINTS || taipeiDay(value.at) !== value.day) return null;
+  return { ...value };
+}
+// This clock is for button presentation only. The backend chooses its own date.
+function hasCheckedIn(value, estimatedNow) {
+  return typeof value?.day === 'string' && value.day >= taipeiDay(estimatedNow);
+}
+
 // server/engine.js
 
 const RUN_MS = 5852;
@@ -227,7 +244,7 @@ class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new GameError(code, message); };
-const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+const specs = { open: [], checkIn: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 function identityFromAuth(auth) {
   if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
     fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
@@ -270,6 +287,7 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   if (!oldEngine && game.pending) fail('failed-precondition', '升級前的未結算局需要管理員確認，存檔已保留。');
   const before = { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet };
   let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
+  let checkIn = original.dailyCheckIn;
   const rng = max => {
     if (!Number.isInteger(draw) || draw < 0 || draw >= max) fail('internal', '伺服器抽選未準備完成。');
     return draw;
@@ -283,6 +301,19 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   try {
     switch (action) {
       case 'open': break;
+      case 'checkIn': {
+        if (game.pending || game.bonus || game.reservedBet || game.bets.some(Boolean)) fail('failed-precondition', '請先完成本局或清除押注，再領取打卡點數。');
+        const day = taipeiDay(now);
+        if (checkIn && !dailyReceipt(checkIn)) fail('failed-precondition', '打卡紀錄異常，請聯絡管理員；不會重複發點。');
+        if (checkIn?.day >= day) fail('already-exists', '今天已領取打卡點數，明天再來！');
+        const beforeCredits = game.credits;
+        game.credits += DAILY_POINTS;
+        if (!Number.isSafeInteger(game.credits)) fail('out-of-range', '分數超過精確計算範圍。');
+        checkIn = { id: `daily-${day}`, day, amount: DAILY_POINTS, beforeCredits, afterCredits: game.credits,
+          at: now, revision: original.revision + 1 };
+        result = { kind: 'checkIn', ...checkIn };
+        break;
+      }
       case 'bet': placeBet(game, args.index); break;
       case 'clear': clearBets(game); break;
       case 'repeat': repeatBets(game); break;
@@ -329,7 +360,7 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
     after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
   const engine = { version: 2, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
-  return { record: { ...original, revision, game, engine }, result, duplicate: false, receiptRevision: revision };
+  return { record: { ...original, revision, game, engine, ...(checkIn ? { dailyCheckIn: checkIn } : {}) }, result, duplicate: false, receiptRevision: revision };
 }
 
 // server/reopening-reward.js
@@ -456,6 +487,7 @@ function doPost(event) {
     if (!lock.tryLock(5000)) throw new GameError('resource-exhausted', '目前較忙，請稍後重試同一操作。');
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
+    if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
     const properties = PropertiesService.getScriptProperties();
     const day = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
     const usage = JSON.parse(properties.getProperty('DAILY_USAGE') || '{}');
@@ -528,6 +560,19 @@ function reopenAfterRewardVerification() {
   } finally { lock.releaseLock(); }
 }
 
+function enableDailyCheckIn() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
+  try {
+    const runtime = databaseRequest('/backendChecks/latestRuntime');
+    if (runtime?.passed !== true || runtime.syntheticOnly !== true || !runtime.checks?.includes('daily check-in') || Date.now() - runtime.at > 86400000) throw new Error('請先完成每日打卡隔離驗收。');
+    const status = databaseRequest('/serviceStatus');
+    if (status?.gameEnabled !== true) throw new Error('遊戲仍在維護中。');
+    databaseRequest('/serviceStatus', 'put', { ...status, dailyCheckInEnabled: true });
+    console.log(JSON.stringify({ dailyCheckInEnabled: databaseRequest('/serviceStatus')?.dailyCheckInEnabled === true, amount: DAILY_POINTS, timezone: 'Asia/Taipei' }));
+  } finally { lock.releaseLock(); }
+}
+
 // server/runtime-smoke.js
 // Editor-only smoke test. Never touches players, leaderboard or auditEvents.
 // Uses synthetic records under an administrator-only diagnostic path.
@@ -574,7 +619,14 @@ function verifyBackendRuntime() {
   const savedReward = databaseRequest('/' + root);
   check(verifyReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign).total === 200, 'reopening reward');
   check(planReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign, now + 1).duplicate, 'reward replay');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward'], syntheticOnly: true };
+  now = Date.parse('2026-12-16T15:59:59.000Z');
+  check(act('checkIn').amount === 150 && record.game.credits === 845, 'daily check-in');
+  rejected = false;
+  try { act('checkIn'); } catch (error) { rejected = error.code === 'already-exists'; }
+  check(rejected, 'same day check-in rejected');
+  now = Date.parse('2026-12-16T16:00:00.000Z');
+  check(act('checkIn').day === '2026-12-17' && record.game.credits === 995, 'Taipei midnight');
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

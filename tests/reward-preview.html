@@ -1,18 +1,26 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>補發通知介面預覽</title><link rel="stylesheet" href="../css/player.css?v=reward1"></head><body><main class="app-shell"><h1>補發通知介面預覽</h1><p>此頁只有合成測試資料，沒有登入、發點或存檔。</p><img src="../assets/images/Background05.jpg" alt="機台背景"></main><dialog id="reward-dialog" class="reward-dialog" aria-labelledby="reward-title" aria-describedby="reward-description">
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>打卡加分介面預覽</title><link rel="stylesheet" href="../css/player.css?v=daily1"></head><body><main class="app-shell"><h1>打卡加分介面預覽</h1><p>此頁只有合成測試資料，沒有登入、發點或存檔。</p><button id="preview-daily" type="button">預覽打卡加分</button><p id="preview-status" role="status"></p><img src="../assets/images/Background05.jpg" alt="機台背景"></main><dialog id="reward-dialog" class="reward-dialog" aria-labelledby="reward-title" aria-describedby="reward-description">
     <div class="reward-stars" aria-hidden="true">★ ★ ★</div>
     <p class="reward-eyebrow">WELCOME BACK</p>
     <h2 id="reward-title">遊戲重新開放！</h2>
     <p id="reward-description">感謝你的耐心等待<br>已為你的帳號補發 <strong>200 點</strong></p>
-    <div class="reward-plus" aria-hidden="true">＋200</div>
-    <p class="reward-label">補發時 Credits</p>
+    <div id="reward-plus" class="reward-plus" aria-hidden="true">＋200</div>
+    <p id="reward-label" class="reward-label">補發時 Credits</p>
     <div class="reward-balance"><span id="reward-before">0</span><span aria-hidden="true">→</span><strong id="reward-count">0</strong></div>
     <p class="reward-current">目前 Credits：<strong id="reward-current">0</strong></p>
-    <p class="reward-note">200 點已入帳，每個既有帳號限補發一次。</p>
+    <p id="reward-note" class="reward-note">200 點已入帳，每個既有帳號限補發一次。</p>
     <button id="reward-close" type="button" autofocus>太好了，開始遊戲！</button>
   </dialog><script type="module">
-import { createRewardNotice } from '../js/reward-notice.js?v=reward1';
-const notice = createRewardNotice({ document, reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches });
-notice.session('synthetic-preview');
-notice.update({ 'reopening-20261216': { id: 'reopening-20261216', amount: 200, beforeCredits: 300, afterCredits: 500, at: 1000, revision: 1 } });
-notice.flush({ ready: true, currentCredits: 500 });
+import { createRewardNotice } from '../js/reward-notice.js?v=daily1';
+import { taipeiDay } from '../js/daily-check-in.js?v=daily1';
+let sequence = 0;
+const notice = createRewardNotice({ document, reducedMotion: () => matchMedia('(prefers-reduced-motion: reduce)').matches,
+  onClosed: () => { document.getElementById('preview-status').textContent = '加分通知已關閉，未執行任何真正發點。'; } });
+function show() {
+  notice.session('synthetic-preview-' + (++sequence));
+  const at = Date.now(), day = taipeiDay(at);
+  notice.daily({ id: 'daily-' + day, day, amount: 150, beforeCredits: 500, afterCredits: 650, at, revision: 1 });
+  notice.flush({ ready: true, currentCredits: 650 });
+}
+document.getElementById('preview-daily').addEventListener('click', show);
+show();
 </script></body></html>

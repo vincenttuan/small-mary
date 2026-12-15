@@ -23,6 +23,9 @@ for name, payload, expected in [
     ('selected-spin-requires-auth', {'command': {**command, 'action': 'spinSelection', 'revision': 0, 'args': {'bets': [1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
     ('resolved-play-requires-auth', {'command': {**command, 'action': 'playSelection', 'revision': 0, 'args': {'bets': [1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
     ('negative-bet-count', {'command': {**command, 'action': 'spinSelection', 'revision': 0, 'args': {'bets': [-1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
+    ('daily-check-in-requires-auth', {'command': {**command, 'action': 'checkIn', 'revision': 0}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
+    ('daily-rejects-client-date', {'command': {**command, 'action': 'checkIn', 'revision': 0, 'args': {'day': '2099-01-01'}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
+    ('daily-rejects-client-amount', {'command': {**command, 'action': 'checkIn', 'revision': 0, 'args': {'amount': 99999}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
 ]:
     result, cors = request(payload)
     assert result.get('ok') is False and result.get('error', {}).get('code') == expected, result

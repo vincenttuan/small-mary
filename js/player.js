@@ -1,8 +1,9 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=retro30';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=reward1';
-import { createRewardNotice } from './reward-notice.js?v=reward1';
+import { bootAccountUI } from './account-ui.js?v=daily1';
+import { createRewardNotice } from './reward-notice.js?v=daily1';
+import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=daily1';
 import { previewSelection, sameBetBalance } from './bet-selection.js?v=fast1';
 import { withImmediateFeedback } from './action-feedback.js?v=fast1';
 import { animateCollection } from './collection.js?v=retro20';
@@ -28,6 +29,7 @@ let suppressStorageAnimation = false;
 let selectedBets = null, preferredSound = null;
 let spinInProgress = false, spinPreviewBets = null, spinPreviewHistory = null;
 let renderedHistory = null;
+let dailyRecord = null, dailyEnabled = false, dailyBusy = false, serverClockOffset = 0;
 try { const saved = localStorage.getItem('small-mary:sound'); if (saved !== null) preferredSound = saved === 'true'; } catch {}
 function displayState() { return previewSelection(state, selectedBets); }
 function acceptState(next, revision) {
@@ -45,6 +47,8 @@ const guessRun = music.createRunSound();
 let rewardStorage;
 try { rewardStorage = localStorage; } catch {}
 const rewardNotice = createRewardNotice({ document, storage: rewardStorage,
+  onPresented: receipt => { if (receipt.id === 'reopening-20261216') account?.dismissAnnouncement?.(); },
+  onClosed: () => render(),
   reducedMotion: () => reducedMotion.matches, celebrate: () => {
     playSound('Ding4'); try { navigator.vibrate?.([30, 40, 30]); } catch {}
   } });
@@ -200,6 +204,7 @@ function highlight(index, winner = false) {
   activeIndex = index;
 }
 function render() {
+  renderDailyCheckIn();
   const view = { ...displayState(), ...(spinPreviewBets ? { bets: spinPreviewBets } : {}) };
   digits($('credits'), collectionPreview?.credits ?? view.credits, 7, selectedBets ? '選取後可用積分 ' : '目前積分 ');
   digits($('bonus'), collectionPreview?.bonus ?? guessPreviewBonus ?? (spinInProgress ? 0 : state.bonus), 6, '本次獎分 ');
@@ -240,6 +245,14 @@ function render() {
   rewardNotice.flush({ ready: accountReady && connected && !actionBusy && !animating && !state.pending &&
     !document.hidden && !$('rules-dialog').open && !$('leaderboard-dialog').open, currentCredits: state.credits });
 }
+function renderDailyCheckIn() {
+  $('daily-panel').hidden = !accountReady || !dailyEnabled;
+  const claimed = hasCheckedIn(dailyRecord, Date.now() + serverClockOffset);
+  const unfinished = !!state.pending || !!state.bonus || totalBet(displayState()) > 0;
+  $('daily-checkin').disabled = !accountReady || !connected || !dailyEnabled || claimed || actionBusy || animating || unfinished;
+  $('daily-checkin').textContent = dailyBusy ? '正在確認打卡…' : claimed ? '✓ 今日已領取' : '🎁 每日打卡 ＋150';
+  $('daily-hint').textContent = claimed ? '明天再來！台灣時間 00:00 換日' : unfinished ? '完成本局或清除押注後即可打卡' : '每天領一次，台灣時間 00:00 換日';
+}
 function renderHistory(history) {
   if (history === renderedHistory) return;
   renderedHistory = history;
@@ -279,6 +292,18 @@ $('clear').addEventListener('click', () => {
   if (state.reservedBet > 0) void act(async () => { message('正在退回先前保留的押分…'); await change('clear'); });
 });
 $('repeat').addEventListener('click', () => localSelection(() => [...state.previousBets]));
+$('daily-checkin').addEventListener('click', async () => {
+  if ($('daily-checkin').disabled || $('reward-dialog').open) return;
+  dailyBusy = true;
+  try {
+    await act(async () => {
+      message('正在確認今日打卡…');
+      const result = await change('checkIn');
+      dailyRecord = result; rewardNotice.daily(result);
+      message('每日打卡成功，150 點已入帳！', 'success');
+    });
+  } finally { dailyBusy = false; renderDailyCheckIn(); }
+});
 $('sound').addEventListener('click', () => {
   if (!state.sound) music.unlock();
   preferredSound = state.sound = !state.sound;
@@ -501,6 +526,7 @@ window.addEventListener('pageshow', event => {
 getSound('Run');
 [...betNotes, 'Ding4', 'Ding2'].forEach(getSound);
 render();
+setInterval(renderDailyCheckIn, 30000);
 
 function applyQueuedCloud() {
   if (!queuedCloud || actionBusy || animating) return;
@@ -523,6 +549,7 @@ function receiveCloud(next, revision) {
 bootAccountUI({
   onReady(service) { account = service; },
   onSession(user, loading) {
+    dailyRecord = null; dailyBusy = false;
     rewardNotice.session(user?.uid || null);
     accountReady = false; cloudRevision = -1; queuedCloud = null;
     selectedBets = null;
@@ -535,6 +562,12 @@ bootAccountUI({
   },
   onState: receiveCloud,
   onRewards(rewards) { rewardNotice.update(rewards); },
+  onDaily(receipt) {
+    dailyRecord = receipt || null;
+    if (receipt?.day === taipeiDay(Date.now() + serverClockOffset)) rewardNotice.daily(receipt);
+  },
+  onClock(offset) { serverClockOffset = offset; renderDailyCheckIn(); },
+  onService(status) { dailyEnabled = status?.dailyCheckInEnabled === true; renderDailyCheckIn(); },
   onConnection(online) {
     connected = online; render();
     if (online && accountReady && state.pending && !animating && !actionBusy) animatePending();

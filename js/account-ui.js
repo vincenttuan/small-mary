@@ -1,10 +1,14 @@
-import { connectAccount } from './account.js?v=reward1';
+import { connectAccount } from './account.js?v=daily1';
+import { createAnnouncement } from './announcement.js?v=daily1';
 import { setupLeaderboard } from './leaderboard-ui.js?v=fast4';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
   let account;
+  let noticeStorage;
+  try { noticeStorage = localStorage; } catch {}
+  const announcement = createAnnouncement({ document, storage: noticeStorage });
   const leaderboard = setupLeaderboard({ document, onVisibility: visible => account?.watchLeaderboard(visible) });
   function showError(error) {
     const messages = {
@@ -44,18 +48,22 @@ export async function bootAccountUI(callbacks) {
   try {
     account = await connectAccount({
       onSession(user, loading) {
+        announcement.session(user?.uid || null);
         leaderboard.session(user);
         $('login-panel').hidden = !!user; $('account-bar').hidden = !user;
         $('account-name').textContent = user?.name || '';
         $('exhausted').textContent = user?.developer
           ? '開發者測試帳號：餘額為 0 且本局已結算時，自動補至 500 元。'
-          : '餘額不足 5 元，已無法押注。一般帳號只提供首次 500 元，不會自動補分。';
+          : '餘額不足 5 元。今天尚未打卡時，可按「每日打卡」領取 150 點。';
         $('login').disabled = loading || !account;
         $('login').textContent = loading ? '正在讀取帳號…' : '使用 Google 帳號登入';
         callbacks.onSession(user, loading);
       },
       onState: callbacks.onState,
       onRewards: callbacks.onRewards,
+      onDaily: callbacks.onDaily,
+      onClock: callbacks.onClock,
+      onService(status) { announcement.update(status); callbacks.onService?.(status); },
       onLeaderboard: (rows, error) => leaderboard.update(rows, error),
       onConnection(online) {
         $('connection').textContent = online ? '雲端已連線' : '離線，暫停遊戲';
@@ -67,7 +75,7 @@ export async function bootAccountUI(callbacks) {
         $('login').textContent = '重新登入 Google';
       },
     });
-    callbacks.onReady(account);
+    callbacks.onReady({ ...account, dismissAnnouncement: announcement.dismiss });
     account.watchLeaderboard($('leaderboard-dialog').open);
     $('login').disabled = false; $('login').textContent = '使用 Google 帳號登入';
   } catch (error) {

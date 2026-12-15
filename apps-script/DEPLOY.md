@@ -24,7 +24,11 @@ Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps
 
 以上管理員函式不在公開 HTTP 指令清單內，玩家不能呼叫補發、指定金額或變更活動名單。既有第 4 版公開計分 API 已保留額外帳號欄位，可與補發收據相容；此階段不需要更換公開部署網址或放寬資料庫規則。
 
-## 權限與免費額度說明
+## 第二階段每日打卡
+
+新版公開後端新增 `checkIn` 指令。先儲存 Code.gs 並執行 `verifyBackendRuntime`，確認合成資料打卡、同日拒絕、台灣午夜換日及操作重放通過；更新既有網頁應用程式部署至新版本。正式 HTTP 必須通過 `scripts/probe-backend.py` 的打卡身分／金額／日期拒絕檢查，再執行編輯器專用 `enableDailyCheckIn`，設 `serviceStatus.dailyCheckInEnabled=true`。前端只有在此旗標為 true 且帳號可用時才顯示打卡按鈕；遊戲不需暫停。不要再次執行第一階段補發。
+
+## 免費額度與權限
 
 擁有者的 OAuth token 只在 Apps Script 伺服器內使用，不會傳給玩家。抽選秘密位於 Script Properties，不進入 GitHub。Firebase 客戶端寫入一律禁止，包含開發者帳號；開發者補分也只由後端判斷。
 

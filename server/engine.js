@@ -1,12 +1,13 @@
 import { openAccount, readAccount, isDeveloper } from '../js/account-state.js';
 import { BOARD, placeBet, selectBets, clearBets, repeatBets, startSpin, settleSpin, guess, collect, restoreState } from '../js/core.js';
+import { taipeiDay, dailyReceipt, DAILY_POINTS } from '../js/daily-check-in.js';
 
 export const RUN_MS = 5852;
 export class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new GameError(code, message); };
-const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+const specs = { open: [], checkIn: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 export function identityFromAuth(auth) {
   if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
     fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
@@ -49,6 +50,7 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
   if (!oldEngine && game.pending) fail('failed-precondition', '升級前的未結算局需要管理員確認，存檔已保留。');
   const before = { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet };
   let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
+  let checkIn = original.dailyCheckIn;
   const rng = max => {
     if (!Number.isInteger(draw) || draw < 0 || draw >= max) fail('internal', '伺服器抽選未準備完成。');
     return draw;
@@ -62,6 +64,19 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
   try {
     switch (action) {
       case 'open': break;
+      case 'checkIn': {
+        if (game.pending || game.bonus || game.reservedBet || game.bets.some(Boolean)) fail('failed-precondition', '請先完成本局或清除押注，再領取打卡點數。');
+        const day = taipeiDay(now);
+        if (checkIn && !dailyReceipt(checkIn)) fail('failed-precondition', '打卡紀錄異常，請聯絡管理員；不會重複發點。');
+        if (checkIn?.day >= day) fail('already-exists', '今天已領取打卡點數，明天再來！');
+        const beforeCredits = game.credits;
+        game.credits += DAILY_POINTS;
+        if (!Number.isSafeInteger(game.credits)) fail('out-of-range', '分數超過精確計算範圍。');
+        checkIn = { id: `daily-${day}`, day, amount: DAILY_POINTS, beforeCredits, afterCredits: game.credits,
+          at: now, revision: original.revision + 1 };
+        result = { kind: 'checkIn', ...checkIn };
+        break;
+      }
       case 'bet': placeBet(game, args.index); break;
       case 'clear': clearBets(game); break;
       case 'repeat': repeatBets(game); break;
@@ -108,5 +123,5 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
     after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
   const engine = { version: 2, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
-  return { record: { ...original, revision, game, engine }, result, duplicate: false, receiptRevision: revision };
+  return { record: { ...original, revision, game, engine, ...(checkIn ? { dailyCheckIn: checkIn } : {}) }, result, duplicate: false, receiptRevision: revision };
 }

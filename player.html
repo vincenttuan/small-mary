@@ -11,19 +11,19 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js" crossorigin>
 <link rel="icon" href="./assets/images/Apple.png">
-<link rel="stylesheet" href="./css/player.css?v=reward1">
-<script type="module" src="./js/player.js?v=reward1"></script>
+<link rel="stylesheet" href="./css/player.css?v=daily1">
+<script type="module" src="./js/player.js?v=daily1"></script>
 </head>
 <body>
 <main class="app-shell">
   <div id="maintenance-notice" class="notice" role="alert">安全升級中：已暫停押注與計分，現有存檔保留。完成修補後恢復遊戲。</div>
-  <p id="reopening-notice" class="reopening-notice" hidden>★ 遊戲重新開放！開放前的既有帳號已補發 200 點，登入即可查看。</p>
+  <div id="reopening-notice" class="reopening-notice" hidden><span>★ 遊戲重新開放！既有帳號已補發 200 點，登入即可查看。</span><button id="reopening-close" type="button" aria-label="關閉重新開放公告">✕</button></div>
   <header class="topbar"><h1>小瑪莉 BAR 台</h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
   <div id="storage-warning" class="notice" role="status" hidden></div>
   <button id="music-retry" class="notice" type="button" hidden>點一下恢復遊戲音樂</button>
   <section id="login-panel" class="account-panel" aria-labelledby="login-title">
     <h2 id="login-title">登入小瑪莉</h2>
-    <p id="login-intro">每個 Google 帳號首次獲得 500 元。餘額自動保存，一般帳號用完不再補分。</p>
+    <p id="login-intro">每個 Google 帳號首次獲得 500 元。每天打卡可領 150 點，餘額自動保存。</p>
     <p>登入遊玩後，玩家名稱、Google 頭像及 Credits 會列入排行榜，供已登入的玩家查看。</p>
     <button id="login" type="button" disabled>正在準備 Google 登入…</button>
     <p id="login-error" role="alert"></p>
@@ -36,6 +36,7 @@
     </details>
   </section>
   <div id="account-bar" class="account-bar" hidden><span id="account-name"></span><span id="connection">連線中…</span><button id="logout" type="button">登出</button></div>
+  <section id="daily-panel" class="daily-panel" aria-label="每日打卡" hidden><button id="daily-checkin" type="button" disabled>🎁 每日打卡 ＋150</button><span id="daily-hint">每天領一次，台灣時間 00:00 換日</span></section>
   <section id="machine" class="machine" aria-label="復古小瑪莉機台">
     <img class="machine-background" src="./assets/images/Background05.jpg" alt="原版彩虹背景水果機台" draggable="false">
     <div id="board" class="board" aria-label="24 格水果跑燈盤"></div>
@@ -53,7 +54,7 @@
     <button id="spin" class="arcade-button button-spin" type="button" aria-label="Spin 開始跑燈" disabled></button>
   </section>
   <div id="status" class="game-message" role="status" aria-live="polite">請先登入 Google 帳號。</div>
-  <p id="exhausted" class="notice" role="status" hidden>餘額不足 5 元，已無法押注。每個帳號只提供首次 500 元，不會自動補分。</p>
+  <p id="exhausted" class="notice" role="status" hidden>餘額不足 5 元。今天尚未打卡時，可按「每日打卡」領取 150 點。</p>
   <section class="utility-panel" aria-label="押分設定">
     <div class="bet-summary"><span>本局金額 <strong id="total-bet">0</strong> 元</span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
   </section>
@@ -70,7 +71,7 @@
       <p><strong>小蘋果共有 3 格：</strong>上排從左第 3 格、右側西瓜下方，以及下排從左第 5 格，與另外 2 格大蘋果每次均為 5 分。</p>
       <p><strong>再轉一次：</strong>停中 ONCE MORE 保留本局押分免費再轉；連續停中就繼續再轉，直到停中圖案格，再按大圖案賠率或小圖案每次 5 元結算。</p>
       <h3>收分，或挑戰猜大小</h3><p>有獎分時可直接收分；按底部或中央的 Big／Small 比大小。中央只顯示本局獎分倍率 1～9，開獎數字顯示在下方訊息，對應燈號會亮起。可猜 <strong>小（0～4）</strong>、<strong>大（5～9）</strong>。每個數字機率相同，每猜對一次累計倍率加一，由 1 升到 2、3，最高 9；猜對時以當下 bonus 乘上新倍率，猜錯本次待領獎分歸零。不限次數，只要還有獎分就能繼續猜，或隨時按 Score 收分。</p>
-      <h3>每個帳號首次 500 元</h3><p>一般 Google 帳號只在首次建立時獲得 500 元，用完不再補分。指定開發者測試帳號在餘額為 0、沒有未結算押注或待領獎分時，自動補至 500 元。積分不足 5 分時無法新增押注，可按「清除」退回尚未開局的押分。</p>
+      <h3>首次 500 元，每日打卡 150 點</h3><p>Google 帳號首次建立時獲得 500 元。每天可按「每日打卡」領取 150 點，台灣時間凌晨 00:00 換日，每個帳號每天限領一次，不補領漏掉的日期；新帳號當天也能打卡。請先完成本局或清除押注再打卡。指定開發者測試帳號在餘額為 0、沒有未結算押注或待領獎分時，自動補至 500 元。</p>
       <h3>存檔與操作</h3><p>已確認的餘額、進度及待領獎分儲存在 Google 帳號的雲端紀錄；尚未 Spin 的選取只保留在目前頁面，音效設定儲存在目前瀏覽器。重新登入、換裝置或清除瀏覽器資料不會重領 500 元。需要網路才能遊玩；舊版未登入的本機分數不轉入帳號。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
       <p class="rules-footnote">所有分數僅供遊戲娛樂，沒有金錢價值。</p>
     </div>
@@ -88,11 +89,11 @@
     <p class="reward-eyebrow">WELCOME BACK</p>
     <h2 id="reward-title">遊戲重新開放！</h2>
     <p id="reward-description">感謝你的耐心等待<br>已為你的帳號補發 <strong>200 點</strong></p>
-    <div class="reward-plus" aria-hidden="true">＋200</div>
-    <p class="reward-label">補發時 Credits</p>
+    <div id="reward-plus" class="reward-plus" aria-hidden="true">＋200</div>
+    <p id="reward-label" class="reward-label">補發時 Credits</p>
     <div class="reward-balance"><span id="reward-before">0</span><span aria-hidden="true">→</span><strong id="reward-count">0</strong></div>
     <p class="reward-current">目前 Credits：<strong id="reward-current">0</strong></p>
-    <p class="reward-note">200 點已入帳，每個既有帳號限補發一次。</p>
+    <p id="reward-note" class="reward-note">200 點已入帳，每個既有帳號限補發一次。</p>
     <button id="reward-close" type="button" autofocus>太好了，開始遊戲！</button>
   </dialog>
 <noscript>請開啟 JavaScript 才能遊玩小瑪莉。</noscript>

@@ -44,6 +44,9 @@ try {
     await assertFails(update(ref(client), { 'players/tester/game/credits': 99999, 'leaderboard/tester/credits': 99999 }));
     await assertFails(set(ref(client, 'players/tester/rewards/reopening-20261216'), { amount: 200, beforeCredits: 500, afterCredits: 700 }));
     await assertFails(set(ref(client, 'rewardCampaigns/reopening-20261216'), { status: 'complete', total: 200 }));
+    await assertFails(set(ref(client, 'players/tester/dailyCheckIn'), { day: '2099-01-01', amount: 150 }));
+    await assertFails(set(ref(client, 'players/tester/dailyCheckIn'), null));
+    await assertFails(set(ref(client, 'serviceStatus/dailyCheckInEnabled'), true));
   }
   await assertSucceeds(get(ref(db, 'players/tester')));
   await assertFails(get(ref(db, 'players/other'))); await assertFails(get(ref(guest, 'players/tester')));

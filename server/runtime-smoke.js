@@ -43,7 +43,14 @@ function verifyBackendRuntime() {
   const savedReward = databaseRequest('/' + root);
   check(verifyReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign).total === 200, 'reopening reward');
   check(planReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign, now + 1).duplicate, 'reward replay');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward'], syntheticOnly: true };
+  now = Date.parse('2026-12-16T15:59:59.000Z');
+  check(act('checkIn').amount === 150 && record.game.credits === 845, 'daily check-in');
+  rejected = false;
+  try { act('checkIn'); } catch (error) { rejected = error.code === 'already-exists'; }
+  check(rejected, 'same day check-in rejected');
+  now = Date.parse('2026-12-16T16:00:00.000Z');
+  check(act('checkIn').day === '2026-12-17' && record.game.credits === 995, 'Taipei midnight');
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

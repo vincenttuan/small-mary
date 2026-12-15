@@ -1,3 +1,4 @@
+import { dailyReceipt } from './daily-check-in.js?v=daily1';
 const CAMPAIGN = 'reopening-20261216';
 
 export function reopeningNotice(rewards) {
@@ -10,35 +11,52 @@ export function reopeningNotice(rewards) {
 
 // Presentation only. No grants, database writes or gameplay balance mutations.
 export function createRewardNotice({ document, storage, celebrate = () => {}, reducedMotion = () => false,
+  onPresented = () => {}, onClosed = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   requestFrame = requestAnimationFrame, cancelFrame = cancelAnimationFrame }) {
   const $ = id => document.getElementById(id), dialog = $('reward-dialog');
-  let uid = null, pending = null, frame = null, shown = new Set();
+  let uid = null, pending = null, frame = null, timer = null, closing = false, shown = new Set();
+  const queue = new Map();
   function stop() { if (frame !== null) cancelFrame(frame); frame = null; }
   function finish() {
     stop();
     if (pending) $('reward-count').textContent = pending.afterCredits.toLocaleString('en-US');
   }
-  dialog.addEventListener('close', finish);
-  $('reward-close').addEventListener('click', () => { finish(); celebrate(); dialog.close(); });
+  function close() { finish(); if (timer !== null) clearTimer(timer); timer = null; if (dialog.open) { closing = true; dialog.close(); } }
+  dialog.addEventListener('close', () => { closing = false; finish(); if (timer !== null) clearTimer(timer); timer = null; onClosed(); });
+  $('reward-close').addEventListener('click', close);
+  function enqueue(receipt) { if (receipt) queue.set(receipt.id, receipt); }
   return {
     session(nextUid) {
-      stop(); if (dialog.open) dialog.close(); uid = nextUid; pending = null; shown = new Set();
+      uid = nextUid; queue.clear(); close(); pending = null; shown = new Set();
     },
-    update(rewards) {
-      const next = reopeningNotice(rewards);
-      if (JSON.stringify(next) !== JSON.stringify(pending)) pending = next;
-    },
+    update(rewards) { enqueue(reopeningNotice(rewards)); },
+    daily(receipt) { enqueue(dailyReceipt(receipt)); },
     flush({ ready, currentCredits }) {
-      if (!ready || !uid || !pending || dialog.open) return;
+      if (!ready || !uid || dialog.open || closing) return;
+      pending = null;
+      for (const [id, receipt] of queue) {
+        queue.delete(id);
+        const key = `small-mary:reward-seen:${uid}:${id}`;
+        let seen = shown.has(key);
+        try { seen ||= storage?.getItem(key) === 'true'; } catch {}
+        if (!seen) { pending = receipt; break; }
+      }
+      if (!pending) return;
       const key = `small-mary:reward-seen:${uid}:${pending.id}`;
-      if (shown.has(key)) return;
-      try { if (storage?.getItem(key) === 'true') { shown.add(key); return; } } catch {}
       shown.add(key);
       try { storage?.setItem(key, 'true'); } catch {}
+      const daily = pending.amount === 150;
+      $('reward-title').textContent = daily ? '每日打卡成功！' : '遊戲重新開放！';
+      $('reward-description').textContent = daily ? '今天的 150 點已加入你的帳號，明天再來！' : '感謝你的耐心等待，已為你的帳號補發 200 點。';
+      $('reward-plus').textContent = `＋${pending.amount}`;
+      $('reward-label').textContent = daily ? '打卡時 Credits' : '補發時 Credits';
+      $('reward-note').textContent = daily ? `${pending.day} · 每天限領一次 · 台灣時間 00:00 換日` : '200 點已入帳，每個既有帳號限補發一次。';
+      $('reward-close').textContent = '繼續遊戲';
       $('reward-before').textContent = pending.beforeCredits.toLocaleString('en-US');
       $('reward-count').textContent = pending.beforeCredits.toLocaleString('en-US');
       $('reward-current').textContent = currentCredits.toLocaleString('en-US');
-      dialog.showModal(); celebrate();
+      dialog.showModal(); celebrate(); onPresented(pending);
+      timer = setTimer(close, 6000);
       const receipt = pending;
       if (reducedMotion()) { finish(); return; }
       let start;
