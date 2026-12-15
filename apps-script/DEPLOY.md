@@ -16,6 +16,18 @@ Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps
 
 ## 權限與免費額度
 
+## 第一階段重新開放與一次補發
+
+1. 發布含補發通知的新前端，維持 `gameEnabled=false`。
+2. 將新版 Code.gs 儲存至同一 Apps Script 專案，執行 `verifyBackendRuntime`。此測試只寫入私有 `backendChecks` 合成資料，包含補發與重跑去重。
+3. 執行 `previewReopeningGrant` 核對人數與總額；不寫玩家資料。
+4. 執行 `grantReopening200`。在共用 ScriptLock 內原子提交所有既有帳號每人 200 點及相關紀錄，讀回核對。活動編號固定，網路回覆不確定時可安全重跑。
+5. 補發與前端驗證通過後，執行 `reopenAfterRewardVerification`。必須已有完整補發紀錄及一天內含補發測試的隔離驗收才會設 `gameEnabled=true`、`developerTesting=false`。
+
+以上管理員函式不在公開 HTTP 指令清單內，玩家不能呼叫補發、指定金額或變更活動名單。既有第 4 版公開計分 API 已保留額外帳號欄位，可與補發收據相容；此階段不需要更換公開部署網址或放寬資料庫規則。
+
+## 權限與免費額度說明
+
 擁有者的 OAuth token 只在 Apps Script 伺服器內使用，不會傳給玩家。抽選秘密位於 Script Properties，不進入 GitHub。Firebase 客戶端寫入一律禁止，包含開發者帳號；開發者補分也只由後端判斷。
 
 後端每日最多接受 3500 次操作（不是 3500 局），留出 URL Fetch 免費額度餘裕；達上限就停止計分並保留存檔，不切換至前端計分，也不自動開通付費。外部登入驗證、拒絕的請求與其他 Apps Script 專案也可能使用同一帳號配額；無法承諾抵抗大量阻斷服務攻擊。Google 配額變更時需重新評估。

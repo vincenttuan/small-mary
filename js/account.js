@@ -5,7 +5,7 @@ import { needsAccountOpen } from './account-loading.js?v=fast1';
 import { createCooldownGate } from './cooldown-gate.js?v=fast1';
 import { createCommandConfirmation } from './command-confirmation.js?v=fast1';
 
-export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {} }) {
+export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onRewards = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
   const [appSdk, authSdk, dbSdk] = await Promise.all(
     ['firebase-app.js', 'firebase-auth.js', 'firebase-database.js'].map(file => import(sdk + file)));
@@ -36,6 +36,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
     const notice = document.getElementById('maintenance-notice');
     notice.hidden = status?.gameEnabled === true;
+    document.getElementById('reopening-notice').hidden = !(status?.gameEnabled === true && status?.rewardCampaignId === 'reopening-20261216');
     if (!notice.hidden) notice.textContent = enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。' : status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
     onConnection(connected && enabled);
   }
@@ -94,6 +95,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         : { state: readAccount(saved), revision: saved.revision };
       if (session !== generation) return;
       cooldown.reply(opened);
+      onRewards(saved?.rewards);
       revision = opened.revision; onState(opened.state, revision);
       stopWatching = dbSdk.onValue(dbSdk.ref(db, `players/${user.uid}`), snapshot => {
         if (session !== generation) return;
@@ -101,6 +103,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
           const record = snapshot.val(); revision = Math.max(revision, record.revision);
           cooldown.observe(record);
           confirmation.observe(record);
+          onRewards(record.rewards);
           onState(readAccount(record), record.revision);
         } catch (error) { onError(error); }
       }, error => { if (session === generation) onError(error); });

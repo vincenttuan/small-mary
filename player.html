@@ -11,12 +11,13 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js" crossorigin>
 <link rel="icon" href="./assets/images/Apple.png">
-<link rel="stylesheet" href="./css/player.css?v=retro28">
-<script type="module" src="./js/player.js?v=fast4"></script>
+<link rel="stylesheet" href="./css/player.css?v=reward1">
+<script type="module" src="./js/player.js?v=reward1"></script>
 </head>
 <body>
 <main class="app-shell">
   <div id="maintenance-notice" class="notice" role="alert">安全升級中：已暫停押注與計分，現有存檔保留。完成修補後恢復遊戲。</div>
+  <p id="reopening-notice" class="reopening-notice" hidden>★ 遊戲重新開放！開放前的既有帳號已補發 200 點，登入即可查看。</p>
   <header class="topbar"><h1>小瑪莉 BAR 台</h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
   <div id="storage-warning" class="notice" role="status" hidden></div>
   <button id="music-retry" class="notice" type="button" hidden>點一下恢復遊戲音樂</button>
@@ -81,6 +82,18 @@
       <p id="leaderboard-status" role="status">登入 Google 帳號後即可查看排行榜。</p>
       <table class="leaderboard-table"><thead><tr><th scope="col">名次</th><th scope="col">玩家</th><th id="leaderboard-country" scope="col" hidden>國別</th><th scope="col">Credits</th></tr></thead><tbody id="leaderboard-body"></tbody></table>
     </div>
+  </dialog>
+  <dialog id="reward-dialog" class="reward-dialog" aria-labelledby="reward-title" aria-describedby="reward-description">
+    <div class="reward-stars" aria-hidden="true">★ ★ ★</div>
+    <p class="reward-eyebrow">WELCOME BACK</p>
+    <h2 id="reward-title">遊戲重新開放！</h2>
+    <p id="reward-description">感謝你的耐心等待<br>已為你的帳號補發 <strong>200 點</strong></p>
+    <div class="reward-plus" aria-hidden="true">＋200</div>
+    <p class="reward-label">補發時 Credits</p>
+    <div class="reward-balance"><span id="reward-before">0</span><span aria-hidden="true">→</span><strong id="reward-count">0</strong></div>
+    <p class="reward-current">目前 Credits：<strong id="reward-current">0</strong></p>
+    <p class="reward-note">200 點已入帳，每個既有帳號限補發一次。</p>
+    <button id="reward-close" type="button" autofocus>太好了，開始遊戲！</button>
   </dialog>
 <noscript>請開啟 JavaScript 才能遊玩小瑪莉。</noscript>
 </body>

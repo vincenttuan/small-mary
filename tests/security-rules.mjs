@@ -42,10 +42,13 @@ try {
     }
     await assertFails(update(ref(client, 'players/tester/game'), { credits: 99999, bonus: 9900 }));
     await assertFails(update(ref(client), { 'players/tester/game/credits': 99999, 'leaderboard/tester/credits': 99999 }));
+    await assertFails(set(ref(client, 'players/tester/rewards/reopening-20261216'), { amount: 200, beforeCredits: 500, afterCredits: 700 }));
+    await assertFails(set(ref(client, 'rewardCampaigns/reopening-20261216'), { status: 'complete', total: 200 }));
   }
   await assertSucceeds(get(ref(db, 'players/tester')));
   await assertFails(get(ref(db, 'players/other'))); await assertFails(get(ref(guest, 'players/tester')));
   await assertFails(get(ref(db, 'auditEvents/tester'))); await assertFails(get(ref(db, 'players')));
+  await assertFails(get(ref(db, 'rewardCampaigns')));
   const top = await assertSucceeds(get(query(ref(db, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
   assert.equal(top.val().zero.credits, 0);
   await assertFails(get(ref(db, 'leaderboard')));

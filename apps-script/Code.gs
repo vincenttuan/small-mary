@@ -332,6 +332,65 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   return { record: { ...original, revision, game, engine }, result, duplicate: false, receiptRevision: revision };
 }
 
+// server/reopening-reward.js
+
+const REOPENING_ID = 'reopening-20261216';
+const REOPENING_POINTS = 200;
+
+// Administrator batch only. No public game command calls this function.
+// All accounts, rankings, receipts and campaign metadata share one atomic PATCH.
+function planReopeningReward(players, rankings, campaign, now) {
+  if (campaign) {
+    if (campaign.id !== REOPENING_ID || campaign.status !== 'complete' || campaign.amount !== REOPENING_POINTS) throw new Error('補發活動紀錄不完整，停止操作。');
+    return { duplicate: true, updates: {}, summary: { count: campaign.count, total: campaign.total, at: campaign.at } };
+  }
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('補發時間錯誤。');
+  const updates = {}, recipients = {};
+  let count = 0, beforeTotal = 0, afterTotal = 0;
+  for (const [uid, record] of Object.entries(players || {})) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw new Error('帳號識別碼錯誤。');
+    const state = readAccount(record);
+    if (state.credits !== record.game.credits) throw new Error('舊版餘額需要先核對，停止整批補發。');
+    if (record.rewards?.[REOPENING_ID]) throw new Error('已有個別補發紀錄但缺少活動紀錄，停止操作。');
+    const beforeCredits = state.credits, afterCredits = beforeCredits + REOPENING_POINTS;
+    if (!Number.isSafeInteger(afterCredits + state.bonus + state.reservedBet) || !Number.isSafeInteger(record.revision + 1)) throw new Error('分數或版本超過安全範圍。');
+    const receipt = { id: REOPENING_ID, amount: REOPENING_POINTS, beforeCredits, afterCredits,
+      at: now, revision: record.revision + 1 };
+    updates['players/' + uid] = { ...record, revision: receipt.revision,
+      game: { ...record.game, credits: afterCredits }, rewards: { ...record.rewards, [REOPENING_ID]: receipt } };
+    // Preserve Google profile fields and country; never infer a country or email.
+    updates['leaderboard/' + uid] = { ...(rankings?.[uid] || { name: '玩家', country: '', photoURL: '' }),
+      credits: afterCredits, revision: receipt.revision };
+    updates['auditEvents/' + uid + '/' + REOPENING_ID] = {
+      action: 'admin-reopening-grant', at: now, revision: receipt.revision,
+      before: { credits: beforeCredits, bonus: state.bonus, reservedBet: state.reservedBet },
+      after: { credits: afterCredits, bonus: state.bonus, reservedBet: state.reservedBet },
+      result: { campaignId: REOPENING_ID, amount: REOPENING_POINTS } };
+    recipients[uid] = true; count++; beforeTotal += beforeCredits; afterTotal += afterCredits;
+  }
+  if (!count || !Number.isSafeInteger(afterTotal)) throw new Error('沒有可補發的帳號或總額不正確。');
+  updates['rewardCampaigns/' + REOPENING_ID] = { id: REOPENING_ID, status: 'complete', amount: REOPENING_POINTS,
+    at: now, count, total: count * REOPENING_POINTS, beforeTotal, afterTotal, recipients };
+  return { duplicate: false, updates, summary: { count, total: count * REOPENING_POINTS, beforeTotal, afterTotal, at: now } };
+}
+
+function verifyReopeningReward(players, rankings, campaign) {
+  if (campaign?.id !== REOPENING_ID || campaign.status !== 'complete' || campaign.amount !== REOPENING_POINTS ||
+      Object.keys(campaign.recipients || {}).length !== campaign.count || campaign.total !== campaign.count * REOPENING_POINTS) throw new Error('補發活動核對失敗。');
+  let count = 0, beforeTotal = 0, afterTotal = 0;
+  for (const uid of Object.keys(campaign.recipients)) {
+    const record = players?.[uid], reward = record?.rewards?.[REOPENING_ID];
+    readAccount(record);
+    if (!reward || reward.id !== REOPENING_ID || reward.amount !== REOPENING_POINTS || reward.at !== campaign.at ||
+        reward.afterCredits !== reward.beforeCredits + REOPENING_POINTS || !Number.isSafeInteger(reward.afterCredits) ||
+        record.revision < reward.revision || rankings?.[uid]?.credits !== record.game.credits || rankings?.[uid]?.revision !== record.revision) throw new Error('個別帳號補發或排行榜核對失敗。');
+    if (record.revision === reward.revision && record.game.credits !== reward.afterCredits) throw new Error('補發後餘額核對失敗。');
+    count++; beforeTotal += reward.beforeCredits; afterTotal += reward.afterCredits;
+  }
+  if (campaign.beforeTotal !== beforeTotal || campaign.afterTotal !== afterTotal || afterTotal - beforeTotal !== campaign.total) throw new Error('補發總額核對失敗。');
+  return { passed: true, count, total: campaign.total, beforeTotal, afterTotal, at: campaign.at };
+}
+
 // server/apps-script-adapter.js
 // This adapter runs only in Apps Script. No owner credentials are returned.
 const DATABASE_URL = 'https://small-mary-vincenttuan-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -426,6 +485,49 @@ function doPost(event) {
 }
 function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 2 }); }
 
+// server/reopening-admin.js
+// Editor-only administrator operations. doPost's allowlist exposes none of these.
+function reopeningSnapshot() {
+  return { players: databaseRequest('/players'), rankings: databaseRequest('/leaderboard'),
+    campaign: databaseRequest('/rewardCampaigns/' + REOPENING_ID) };
+}
+function previewReopeningGrant() {
+  const data = reopeningSnapshot();
+  const plan = planReopeningReward(data.players, data.rankings, data.campaign, Date.now());
+  console.log(JSON.stringify({ preview: true, duplicate: plan.duplicate, ...plan.summary }));
+}
+function grantReopening200() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
+  try {
+    if (databaseRequest('/serviceStatus')?.gameEnabled !== false) throw new Error('補發前必須維持遊戲暫停。');
+    const data = reopeningSnapshot();
+    const plan = planReopeningReward(data.players, data.rankings, data.campaign, Date.now());
+    if (!plan.duplicate) databaseRequest('/', 'patch', plan.updates);
+    // Read back committed data even on a duplicate run or uncertain response.
+    const saved = reopeningSnapshot();
+    const verified = verifyReopeningReward(saved.players, saved.rankings, saved.campaign);
+    console.log(JSON.stringify({ ...verified, duplicate: plan.duplicate }));
+  } finally { lock.releaseLock(); }
+}
+function reopenAfterRewardVerification() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
+  try {
+    const data = reopeningSnapshot();
+    const verified = verifyReopeningReward(data.players, data.rankings, data.campaign);
+    const runtime = databaseRequest('/backendChecks/latestRuntime');
+    if (runtime?.passed !== true || runtime.syntheticOnly !== true || !runtime.checks?.includes('reopening reward') || Date.now() - runtime.at > 86400000) throw new Error('請先完成新版後端隔離驗收。');
+    const status = databaseRequest('/serviceStatus');
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '')) throw new Error('正式後端網址未設定。');
+    const openedAt = status.reopenedAt || Date.now();
+    databaseRequest('/serviceStatus', 'put', { ...status, gameEnabled: true, developerTesting: false,
+      reopenedAt: openedAt, rewardCampaignId: REOPENING_ID, message: '遊戲已開放。開放前既有帳號已補發 200 點，登入即可查看入帳通知。' });
+    if (databaseRequest('/serviceStatus')?.gameEnabled !== true) throw new Error('開放狀態尚未確認。');
+    console.log(JSON.stringify({ opened: true, openedAt, ...verified }));
+  } finally { lock.releaseLock(); }
+}
+
 // server/runtime-smoke.js
 // Editor-only smoke test. Never touches players, leaderboard or auditEvents.
 // Uses synthetic records under an administrator-only diagnostic path.
@@ -464,7 +566,15 @@ function verifyBackendRuntime() {
   now += RUN_MS;
   check(act('collect').amount === 200 && readAccount(record).credits === 695, 'collection');
   for (let i = 0; i < 20; i++) check(Number.isInteger(serverRandom(24)), 'random runtime');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random'], syntheticOnly: true };
+  const grant = planReopeningReward({ synthetic: record }, { synthetic: rankingEntry(user, record) }, null, now);
+  const rewardData = { players: { synthetic: grant.updates['players/synthetic'] },
+    rankings: { synthetic: grant.updates['leaderboard/synthetic'] }, campaign: grant.updates['rewardCampaigns/' + REOPENING_ID] };
+  databaseRequest('/', 'patch', { [root + '/rewardPlayers']: rewardData.players,
+    [root + '/rewardRankings']: rewardData.rankings, [root + '/rewardCampaign']: rewardData.campaign });
+  const savedReward = databaseRequest('/' + root);
+  check(verifyReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign).total === 200, 'reopening reward');
+  check(planReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign, now + 1).duplicate, 'reward replay');
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

@@ -1,7 +1,8 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=retro30';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=fast4';
+import { bootAccountUI } from './account-ui.js?v=reward1';
+import { createRewardNotice } from './reward-notice.js?v=reward1';
 import { previewSelection, sameBetBalance } from './bet-selection.js?v=fast1';
 import { withImmediateFeedback } from './action-feedback.js?v=fast1';
 import { animateCollection } from './collection.js?v=retro20';
@@ -41,6 +42,12 @@ const music = createMusicPlayer({ onStatus({ status, track }) {
   $('music-retry').hidden = !blocked;
 } });
 const guessRun = music.createRunSound();
+let rewardStorage;
+try { rewardStorage = localStorage; } catch {}
+const rewardNotice = createRewardNotice({ document, storage: rewardStorage,
+  reducedMotion: () => reducedMotion.matches, celebrate: () => {
+    playSound('Ding4'); try { navigator.vibrate?.([30, 40, 30]); } catch {}
+  } });
 
 // Audio activation must happen during a real input event, before any await.
 document.addEventListener('click', event => {
@@ -230,6 +237,8 @@ function render() {
   syncWinReminder();
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
+  rewardNotice.flush({ ready: accountReady && connected && !actionBusy && !animating && !state.pending &&
+    !document.hidden && !$('rules-dialog').open && !$('leaderboard-dialog').open, currentCredits: state.credits });
 }
 function renderHistory(history) {
   if (history === renderedHistory) return;
@@ -248,7 +257,7 @@ function renderHistory(history) {
 }
 
 async function act(action, sound = 'Click') {
-  if (actionBusy || animating || !accountReady || !connected) return;
+  if (actionBusy || animating || !accountReady || !connected || $('reward-dialog').open) return;
   actionBusy = true;
   if (sound) playSound(sound);
   render();
@@ -257,7 +266,7 @@ async function act(action, sound = 'Click') {
   finally { actionBusy = false; applyQueuedCloud(); render(); }
 }
 function localSelection(select, sound = 'Click') {
-  if (actionBusy || animating || !accountReady || !connected || state.pending || state.bonus) return;
+  if (actionBusy || animating || !accountReady || !connected || state.pending || state.bonus || $('reward-dialog').open) return;
   try {
     const bets = select(); previewSelection(state, bets);
     selectedBets = [...bets]; playSound(sound); render();
@@ -464,6 +473,7 @@ $('center-big').addEventListener('click', () => onGuess('big'));
 
 $('help').addEventListener('click', () => $('rules-dialog').showModal());
 $('close-rules').addEventListener('click', () => $('rules-dialog').close());
+for (const id of ['rules-dialog', 'leaderboard-dialog']) $(id).addEventListener('close', render);
 $('rules-dialog').addEventListener('click', event => {
   if (event.target === $('rules-dialog')) {
     const r = $('rules-dialog').getBoundingClientRect();
@@ -471,7 +481,7 @@ $('rules-dialog').addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
   if (event.code === 'Space') { event.preventDefault(); $('spin').click(); }
   if (/^[1-8]$/.test(event.key)) { event.preventDefault(); betCards[Number(event.key) - 1].querySelector('.bet-add').click(); }
 });
@@ -513,6 +523,7 @@ function receiveCloud(next, revision) {
 bootAccountUI({
   onReady(service) { account = service; },
   onSession(user, loading) {
+    rewardNotice.session(user?.uid || null);
     accountReady = false; cloudRevision = -1; queuedCloud = null;
     selectedBets = null;
     spinInProgress = false; spinPreviewBets = null; spinPreviewHistory = null;
@@ -523,6 +534,7 @@ bootAccountUI({
     render();
   },
   onState: receiveCloud,
+  onRewards(rewards) { rewardNotice.update(rewards); },
   onConnection(online) {
     connected = online; render();
     if (online && accountReady && state.pending && !animating && !actionBusy) animatePending();

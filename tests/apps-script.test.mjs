@@ -32,9 +32,13 @@ function fixture(email = 'tester@example.com') {
         store.backendChecks.latestRuntime = JSON.parse(options.payload);
         return response(200, store.backendChecks.latestRuntime);
       }
+      if (options.method === 'put' && path.join('/') === 'serviceStatus') {
+        store.serviceStatus = JSON.parse(options.payload); return response(200, store.serviceStatus);
+      }
       assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
       const updates = JSON.parse(options.payload);
-      assert.equal(Object.keys(updates).length, 3, 'wallet, ranking, audit share one PATCH');
+      const campaign = updates['rewardCampaigns/reopening-20261216'];
+      assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : 3, 'wallet, ranking, audit and any campaign share one PATCH');
       for (const [key, value] of Object.entries(updates)) {
         const parts = key.split('/'); let parent = store;
         for (const part of parts.slice(0, -1)) parent = parent[part] ||= {};
@@ -95,4 +99,29 @@ test('editor runtime smoke test uses only synthetic diagnostic records', () => {
   assert.deepEqual(f.store.players, {});
   assert.deepEqual(f.store.leaderboard, {});
   assert.deepEqual(f.store.auditEvents, {});
+});
+
+test('editor grant is maintenance-only, atomic, retry-safe and verified before reopening', () => {
+  const f = fixture(); f.post(command('open'));
+  assert.throws(() => f.context.grantReopening200(), /暫停/);
+  assert.equal(f.store.players.tester.game.credits, 500);
+  f.store.serviceStatus = { gameEnabled: false, developerTesting: true, apiUrl: 'https://script.google.com/macros/s/test-deployment/exec' };
+  assert.throws(() => f.context.reopenAfterRewardVerification());
+  f.loseReply(); assert.throws(() => f.context.grantReopening200(), /lost response/);
+  assert.equal(f.store.players.tester.game.credits, 700);
+  f.context.grantReopening200(); assert.equal(f.store.players.tester.game.credits, 700);
+  assert.equal(f.store.leaderboard.tester.credits, 700);
+  assert.equal(f.store.players.tester.rewards['reopening-20261216'].amount, 200);
+  assert.throws(() => f.context.reopenAfterRewardVerification(), /隔離驗收/);
+  f.context.verifyBackendRuntime(); f.context.reopenAfterRewardVerification();
+  assert.equal(f.store.serviceStatus.gameEnabled, true); assert.equal(f.store.serviceStatus.developerTesting, false);
+  f.context.reopenAfterRewardVerification(); assert.equal(f.store.players.tester.game.credits, 700);
+});
+
+test('HTTP endpoint rejects all administrative grant and reopen commands', () => {
+  const f = fixture(); f.post(command('open'));
+  for (const action of ['grantReopening200', 'reopenAfterRewardVerification', 'planReopeningReward']) {
+    f.advance(1000); assert.equal(f.post(command(action, 0)).error.code, 'invalid-argument');
+  }
+  assert.equal(f.store.players.tester.game.credits, 500);
 });

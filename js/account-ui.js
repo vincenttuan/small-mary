@@ -1,4 +1,4 @@
-import { connectAccount } from './account.js?v=fast4';
+import { connectAccount } from './account.js?v=reward1';
 import { setupLeaderboard } from './leaderboard-ui.js?v=fast4';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
@@ -55,6 +55,7 @@ export async function bootAccountUI(callbacks) {
         callbacks.onSession(user, loading);
       },
       onState: callbacks.onState,
+      onRewards: callbacks.onRewards,
       onLeaderboard: (rows, error) => leaderboard.update(rows, error),
       onConnection(online) {
         $('connection').textContent = online ? '雲端已連線' : '離線，暫停遊戲';

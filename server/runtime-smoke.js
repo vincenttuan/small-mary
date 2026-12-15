@@ -35,7 +35,15 @@ function verifyBackendRuntime() {
   now += RUN_MS;
   check(act('collect').amount === 200 && readAccount(record).credits === 695, 'collection');
   for (let i = 0; i < 20; i++) check(Number.isInteger(serverRandom(24)), 'random runtime');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random'], syntheticOnly: true };
+  const grant = planReopeningReward({ synthetic: record }, { synthetic: rankingEntry(user, record) }, null, now);
+  const rewardData = { players: { synthetic: grant.updates['players/synthetic'] },
+    rankings: { synthetic: grant.updates['leaderboard/synthetic'] }, campaign: grant.updates['rewardCampaigns/' + REOPENING_ID] };
+  databaseRequest('/', 'patch', { [root + '/rewardPlayers']: rewardData.players,
+    [root + '/rewardRankings']: rewardData.rankings, [root + '/rewardCampaign']: rewardData.campaign });
+  const savedReward = databaseRequest('/' + root);
+  check(verifyReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign).total === 200, 'reopening reward');
+  check(planReopeningReward(savedReward.rewardPlayers, savedReward.rewardRankings, savedReward.rewardCampaign, now + 1).duplicate, 'reward replay');
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }
