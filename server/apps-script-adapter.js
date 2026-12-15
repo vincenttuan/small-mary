@@ -82,6 +82,7 @@ function doPost(event) {
       databaseRequest('/', 'patch', updates);
     }
     return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision,
+      readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision } });
   } catch (error) {
     const known = error instanceof GameError;

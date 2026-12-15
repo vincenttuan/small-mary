@@ -25,7 +25,7 @@ function verifyBackendRuntime() {
   act('open'); check(readAccount(record).credits === 500, 'welcome');
   act('bet', { index: 0 }); check(readAccount(record).credits === 495, 'bet');
   act('clear'); check(readAccount(record).credits === 500, 'refund');
-  act('bet', { index: 0 }); act('spin', {}, 3);
+  act('spinSelection', { bets: [1, 0, 0, 0, 0, 0, 0, 0] }, 3);
   let rejected = false;
   try { applyCommand(record, { action: 'settle', args: { id: record.game.pending.id, step: 0 }, revision: record.revision, requestId: 'runtime_early_settlement' }, user, { now: now + 110, draw: 0 }); }
   catch (error) { rejected = error.code === 'failed-precondition'; }

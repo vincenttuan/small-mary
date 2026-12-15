@@ -14,6 +14,32 @@ function harness(identity = user) {
     act(action, args = {}, draw = 0) { now += 110; return this.run(this.command(action, args), draw); },
   };
 }
+
+test('one selected spin atomically debits every click and replays without another charge', () => {
+  const h = harness(); h.act('open'); h.advance(110);
+  const command = h.command('spinSelection', { bets: [2, 3, 0, 0, 0, 0, 0, 0] });
+  h.run(command, 3);
+  assert.equal(h.record.game.credits, 475); assert.equal(h.record.game.pending.stakeCost, 25);
+  assert.equal(h.record.game.pending.bets[0], 2);
+  assert.equal(h.run(command, 15).duplicate, true); assert.equal(h.record.game.credits, 475);
+  h.advance(RUN_MS);
+  assert.equal(h.act('settle', { id: h.record.game.pending.id, step: 0 }).result.win, 200);
+});
+test('selected spins reject overspending, forged counts, zero bets and stale revisions', () => {
+  const h = harness(); h.act('open');
+  for (const bets of [[99,99,0,0,0,0,0,0], [0,0,0,0,0,0,0,0], [-1,0,0,0,0,0,0,0], [1.5,0,0,0,0,0,0,0], [1], [null,0,0,0,0,0,0,0]]) {
+    assert.throws(() => h.act('spinSelection', { bets }, 3));
+    assert.equal(h.record.game.credits, 500); assert.equal(h.record.game.pending, null);
+  }
+  const old = h.command('spinSelection', { bets: [1,0,0,0,0,0,0,0] });
+  h.act('sound', { enabled: false }); h.advance(110);
+  assert.throws(() => h.run(old, 3), /其他分頁/);
+});
+test('selected spin replaces legacy reserved bets without charging them twice', () => {
+  const h = harness(); h.act('open'); h.act('bet', { index: 0 });
+  h.act('spinSelection', { bets: [2,0,0,0,0,0,0,0] }, 3);
+  assert.equal(h.record.game.credits, 490); assert.equal(h.record.game.reservedBet, 0);
+});
 test('only verified Google identities and allowlisted action fields are accepted', () => {
   for (const auth of [null, { uid: 'x', token: {} }, { uid: 'x', token: { email_verified: true, firebase: { sign_in_provider: 'password' } } }]) assert.throws(() => identityFromAuth(auth));
   const h = harness(); h.act('open');

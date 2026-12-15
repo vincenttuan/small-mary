@@ -92,6 +92,15 @@ export function setBet(s, index, delta) {
   return s;
 }
 export function placeBet(s, index) { return setBet(s, index, 1); }
+export function selectBets(s, counts) {
+  idle(s);
+  if (!Array.isArray(counts) || counts.length !== 8 || !counts.every(n => integer(n, 99))) throw new Error('押分設定錯誤');
+  const cost = counts.reduce((sum, n) => sum + n, 0) * BET_COST;
+  const available = s.credits + (s.reservedBet ?? 0);
+  if (cost > available) throw new Error('積分不足，無法押注');
+  s.credits = available - cost; s.reservedBet = cost; s.bets = [...counts];
+  return s;
+}
 export function clearBets(s) {
   idle(s); s.credits += s.reservedBet ?? 0; s.reservedBet = 0; s.bets = blankBets(); return s;
 }

@@ -1,12 +1,12 @@
 import { openAccount, readAccount, isDeveloper } from '../js/account-state.js';
-import { placeBet, clearBets, repeatBets, startSpin, settleSpin, guess, collect, restoreState } from '../js/core.js';
+import { placeBet, selectBets, clearBets, repeatBets, startSpin, settleSpin, guess, collect, restoreState } from '../js/core.js';
 
 export const RUN_MS = 5852;
 export class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new GameError(code, message); };
-const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 export function identityFromAuth(auth) {
   if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
     fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
@@ -23,6 +23,7 @@ export function validateCommand(command) {
       Object.keys(args).length !== specs[action].length || Object.keys(args).some(key => !specs[action].includes(key))) fail('invalid-argument', '操作參數不正確。');
   if (action !== 'open' && (!Number.isSafeInteger(revision) || revision < 0)) fail('invalid-argument', '缺少存檔版本。');
   if (action === 'bet' && (!Number.isInteger(args.index) || args.index < 0 || args.index > 7)) fail('invalid-argument', '押注圖案錯誤。');
+  if (action === 'spinSelection' && (!Array.isArray(args.bets) || args.bets.length !== 8 || !args.bets.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) fail('invalid-argument', '押注次數錯誤。');
   if (action === 'guess' && !['big', 'small'].includes(args.choice)) fail('invalid-argument', '請選擇大或小。');
   if (action === 'sound' && typeof args.enabled !== 'boolean') fail('invalid-argument', '音效設定錯誤。');
   if (action === 'settle' && (typeof args.id !== 'string' || args.id.length > 100 || !Number.isSafeInteger(args.step) || args.step < 0)) fail('invalid-argument', '局號錯誤。');
@@ -58,6 +59,9 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
       case 'bet': placeBet(game, args.index); break;
       case 'clear': clearBets(game); break;
       case 'repeat': repeatBets(game); break;
+      case 'spinSelection':
+        selectBets(game, args.bets);
+        // Selection and draw commit together; the client never supplies money or outcomes.
       case 'spin':
         if (typeof roundId !== 'string' || roundId.length < 16) fail('internal', '缺少伺服器局號。');
         startSpin(game, rng, roundId); lockedUntil = now + RUN_MS; break;
