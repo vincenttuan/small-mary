@@ -1,5 +1,5 @@
 import { firebaseConfig } from './firebase-config.js?v=retro21';
-import { openAccount, readAccount, changeAccount } from './account-state.js?v=retro21';
+import { openAccount, readAccount, changeAccount } from './account-state.js?v=retro24';
 
 export async function connectAccount({ onSession, onState, onConnection, onError }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';

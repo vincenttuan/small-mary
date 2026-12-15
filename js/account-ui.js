@@ -1,4 +1,4 @@
-import { connectAccount } from './account.js?v=retro21';
+import { connectAccount } from './account.js?v=retro24';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 

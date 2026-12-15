@@ -57,6 +57,15 @@ try {
     await assertSucceeds(change(repeatBets));
     await assertSucceeds(change(clearBets));
   });
+  await check('small BAR pays ten for two presses through cloud settlement and collection', async () => {
+    const before = readAccount((await get(target)).val()).credits;
+    await assertSucceeds(change(s => { placeBet(s, 0); placeBet(s, 0); placeBet(s, 4); }));
+    await assertSucceeds(change(s => startSpin(s, () => 4, 'small-bar')));
+    await assertSucceeds(change(s => settleSpin(s, 'small-bar', 0)));
+    assert.equal(readAccount((await get(target)).val()).bonus, 10);
+    await assertSucceeds(change(collect));
+    assert.equal(readAccount((await get(target)).val()).credits, before - 5);
+  });
   await check('login initializer leaves existing balance and revision unchanged', async () => {
     const before = (await get(target)).val();
     const opened = await runTransaction(target, current => current === null ? openAccount(null) : undefined, { applyLocally: false });

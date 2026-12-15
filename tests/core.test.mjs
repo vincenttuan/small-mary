@@ -84,8 +84,8 @@ test('every board symbol pays only the matching bet and correct multiplier', () 
     const s = initialState(); s.bets.fill(1);
     startSpin(s, () => index, 'payout');
     const result = settleSpin(s, 'payout', 0);
-    const smallPayouts = { bar: 100, seven: 40, star: 30, watermelon: 20, bell: 20, mango: 15, orange: 10, apple: 5 };
-    const expected = cell.small ? smallPayouts[cell.id] : SYMBOLS.find(x => x.id === cell.id).multiplier;
+    const bigPayouts = { bar: 100, seven: 40, star: 30, watermelon: 20, bell: 20, mango: 15, orange: 10, apple: 5 };
+    const expected = cell.small ? 5 : bigPayouts[cell.id];
     assert.equal(result.win, expected); assert.equal(s.credits, 960);
     collect(s); assert.equal(s.credits, 960 + expected);
   }
@@ -102,14 +102,34 @@ test('all five apples match the artwork and pay five points per bet', () => {
     assert.equal(result.label, cell.small ? '小蘋果 ×5' : '蘋果 ×5');
   }
 });
-test('small BAR pays the same 100 points as large BAR after free spins', () => {
+test('small BAR pays five points per press after free spins without charging again', () => {
   const s = spinning(9, 10);
   settleSpin(s, 'round-1', 0, () => 4);
   assert.equal(s.credits, 950); assert.equal(totalBet(s), 10);
   const result = settleSpin(s, 'round-1', 1);
-  assert.equal(result.win, 1000); assert.equal(result.label, '小BAR ×100');
+  assert.equal(result.win, 50); assert.equal(result.label, '小BAR ×5');
   assert.equal(totalBet(s), 10);
-  collect(s); assert.equal(s.credits, 1950);
+  collect(s); assert.equal(s.credits, 1000);
+});
+test('every small cell pays five per matching press without refunding other bets', () => {
+  for (let index = 0; index < BOARD.length; index++) {
+    const cell = BOARD[index]; if (!cell.small) continue;
+    const symbolIndex = SYMBOLS.findIndex(symbol => symbol.id === cell.id);
+    for (const presses of [1, 2, 3, 99]) {
+      let s = initialState();
+      setBet(s, symbolIndex, presses);
+      placeBet(s, (symbolIndex + 1) % 8);
+      const paid = (presses + 1) * 5;
+      assert.equal(s.credits, 1000 - paid);
+      startSpin(s, () => index, 'small-payout');
+      s = restoreState(JSON.stringify(s));
+      const result = settleSpin(s, 'small-payout', 0);
+      assert.equal(result.win, presses * 5, `cell ${index}, presses ${presses}`);
+      collect(s);
+      assert.equal(s.credits, 995, 'only matching stakes return through the payout');
+      assert.equal(totalBet(s), 0);
+    }
+  }
 });
 test('collect is idempotent by rejecting a second collection', () => {
   const s = wonState(); assert.equal(s.bonus, 1000); assert.equal(s.credits, 950);
