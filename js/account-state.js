@@ -30,3 +30,15 @@ export function changeAccount(record, operation) {
   if (!restoreState(state)) throw new Error('遊戲狀態無法儲存。');
   return { record: { ...record, revision: record.revision + 1, game: state }, state, result };
 }
+
+export function isDeveloper(user) {
+  return user?.email === 'vincenttuan@gmail.com' && user.emailVerified === true &&
+    user.providerData?.some(provider => provider.providerId === 'google.com') === true;
+}
+export function refillDeveloperAccount(record, user) {
+  if (!record || !isDeveloper(user)) return;
+  const state = readAccount(record);
+  if (state.credits !== 0 || state.reservedBet !== 0 || state.bonus !== 0 ||
+      state.pending || state.bets.some(Boolean)) return;
+  return changeAccount(record, game => { game.credits = 500; }).record;
+}

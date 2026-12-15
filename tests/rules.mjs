@@ -2,7 +2,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { ref, set, get, runTransaction, onValue } from 'firebase/database';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { openAccount, readAccount, changeAccount } from '../js/account-state.js';
+import { openAccount, readAccount, changeAccount, refillDeveloperAccount } from '../js/account-state.js';
 import { placeBet, clearBets, repeatBets, startSpin, settleSpin, guess, collect } from '../js/core.js';
 
 const env = await initializeTestEnvironment({ projectId: 'demo-small-mary', database: {
@@ -14,6 +14,20 @@ const other = env.authenticatedContext('other', claims).database();
 const guest = env.unauthenticatedContext().database();
 const anon = env.authenticatedContext('anon', { firebase: { sign_in_provider: 'anonymous' } }).database();
 const target = ref(owner, 'players/owner');
+const developerClaims = { ...claims, email: 'vincenttuan@gmail.com', email_verified: true };
+const developerUser = { email: developerClaims.email, emailVerified: true, providerData: [{ providerId: 'google.com' }] };
+const developer = env.authenticatedContext('developer', developerClaims).database();
+const developerRef = ref(developer, 'players/developer');
+async function seedDeveloper(record) {
+  await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database(), 'players/developer'), record));
+}
+async function refill() {
+  const unsubscribe = onValue(developerRef, () => {});
+  try {
+    await new Promise((resolve, reject) => onValue(developerRef, resolve, reject, { onlyOnce: true }));
+    return await runTransaction(developerRef, record => refillDeveloperAccount(record, developerUser), { applyLocally: false });
+  } finally { unsubscribe(); }
+}
 let count = 0;
 async function check(name, fn) { await fn(); console.log('PASS ' + name); count++; }
 async function change(operation) {
@@ -81,6 +95,53 @@ try {
       await assertFails(set(target, invalid));
     }
     await assertFails(set(target, null));
+  });
+  await check('verified developer refills zero to exactly 500 once across competing transactions', async () => {
+    const empty = openAccount(null); empty.game.credits = 0; empty.revision = 5;
+    await seedDeveloper(empty);
+    const results = await Promise.all([refill(), refill()]);
+    assert.equal(results.filter(result => result.committed).length, 1);
+    const saved = (await get(developerRef)).val();
+    assert.equal(saved.game.credits, 500); assert.equal(saved.revision, 6);
+    assert.equal((await refill()).committed, false);
+    assert.deepEqual((await get(developerRef)).val(), saved);
+  });
+  await check('wrong email, unverified email and non-Google sessions cannot use developer refill', async () => {
+    const empty = openAccount(null); empty.game.credits = 0; empty.revision = 5;
+    await seedDeveloper(empty);
+    const topped = refillDeveloperAccount(empty, developerUser);
+    for (const token of [{ ...developerClaims, email: 'other@gmail.com' },
+      { ...developerClaims, email_verified: false },
+      { ...developerClaims, firebase: { sign_in_provider: 'password' } }]) {
+      const db = env.authenticatedContext('developer', token).database();
+      await assertFails(set(ref(db, 'players/developer'), topped));
+    }
+    await assertFails(set(ref(developer, 'players/owner'), topped));
+  });
+  await check('developer cannot refill a positive balance, active stake, pending spin or bonus', async () => {
+    const base = openAccount(null); base.game.credits = 5;
+    const staked = changeAccount(base, s => placeBet(s, 0)).record;
+    const pending = changeAccount(staked, s => startSpin(s, () => 3, 'developer')).record;
+    const won = changeAccount(pending, s => settleSpin(s, 'developer', 0)).record;
+    for (const record of [base, staked, pending, won]) {
+      await seedDeveloper(record);
+      const invalid = changeAccount(record, s => { s.credits = 500; }).record;
+      await assertFails(set(developerRef, invalid));
+    }
+    const lost = changeAccount(won, s => guess(s, 'small', () => 9)).record;
+    await seedDeveloper(lost);
+    assert.equal((await refill()).committed, true);
+    assert.equal((await get(developerRef)).val().game.credits, 500);
+  });
+  await check('developer refill cannot grant an arbitrary amount or change round state', async () => {
+    const empty = openAccount(null); empty.game.credits = 0; empty.revision = 5;
+    await seedDeveloper(empty);
+    for (const amount of [1, 499, 501, 1000]) {
+      await assertFails(set(developerRef, changeAccount(empty, s => { s.credits = amount; }).record));
+    }
+    const invalid = refillDeveloperAccount(empty, developerUser); invalid.game.round++;
+    await assertFails(set(developerRef, invalid));
+    await assertFails(set(developerRef, null));
   });
   console.log(`${count} Firebase rule checks passed`);
 } finally { await env.cleanup(); }

@@ -1,5 +1,5 @@
 import { firebaseConfig } from './firebase-config.js?v=retro21';
-import { openAccount, readAccount, changeAccount } from './account-state.js?v=retro24';
+import { openAccount, readAccount, changeAccount, refillDeveloperAccount, isDeveloper } from './account-state.js?v=retro27';
 
 export async function connectAccount({ onSession, onState, onConnection, onError }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -25,7 +25,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       }
       const target = dbSdk.ref(db, `players/${user.uid}`);
       const opened = await dbSdk.runTransaction(target, current => {
-        if (current !== null) { readAccount(current); return; }
+        if (current !== null) { readAccount(current); return refillDeveloperAccount(current, user); }
         return openAccount(null);
       }, { applyLocally: false });
       if (session !== generation) return;
@@ -33,7 +33,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       // snapshot is authoritative and must never be replaced with local saves.
       readAccount(opened.snapshot.val());
       accountRef = target; currentUser = user;
-      onSession({ uid: user.uid, name: user.displayName || user.email || '玩家' }, false);
+      onSession({ uid: user.uid, name: user.displayName || user.email || '玩家', developer: isDeveloper(user) }, false);
       onState(readAccount(opened.snapshot.val()), opened.snapshot.val().revision);
       stopWatching = dbSdk.onValue(target, snapshot => {
         if (session !== generation) return;
@@ -61,7 +61,24 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         return changed.record;
       }, { applyLocally: false });
       if (!committed.committed || session !== generation) throw new Error('帳號狀態已變更，請重新操作。');
-      return { state: readAccount(committed.snapshot.val()), revision: committed.snapshot.val().revision, result };
+      let snapshot = committed.snapshot;
+      if (refillDeveloperAccount(snapshot.val(), currentUser)) {
+        // A separate transaction validates the already exhausted account. A
+        // competing tab that refills first makes this transaction a no-op.
+        try {
+          const refilled = await dbSdk.runTransaction(accountRef, record => {
+            if (session !== generation) return;
+            return refillDeveloperAccount(record, currentUser);
+          }, { applyLocally: false });
+          if (session !== generation) throw new Error('帳號狀態已變更。');
+          snapshot = refilled.snapshot;
+        } catch (error) {
+          // The game action is already committed; never replay it on refill failure.
+          onError(new Error(`遊戲已儲存，開發者補分暫未完成，請重新登入重試。${error.message || ''}`));
+        }
+      }
+      if (session !== generation) throw new Error('帳號狀態已變更，請重新操作。');
+      return { state: readAccount(snapshot.val()), revision: snapshot.val().revision, result };
     },
   };
 }

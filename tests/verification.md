@@ -109,3 +109,10 @@
 - 移除固定 14 次的短動畫，改用 Web Audio 的單次 Run 音軌及共用 playRunTimeline。燈號依音軌進度互閃，音軌 ended 才顯示結果；猜中恢復 Bingo2B。
 - npm test：80 項通過。新增實際音軌介面與時間軸整合測試：模擬音訊時鐘停滯、到達標示長度但未收到 ended、猜中／猜錯、靜音繼續計時、取消尚未完成載入的音檔。
 - npm run check 與 git diff --check 通過。音訊測試使用模擬 AudioContext，未操作真實 Google 玩家帳號。
+
+## 2026-12-15：指定開發者零餘額補分
+
+- 已驗證 Google 帳號 vincenttuan@gmail.com 在 credits／reservedBet／bonus／bets 均為 0 且沒有 pending 時，登入或遊戲操作完成後以獨立 transaction 補至 500；一般帳號維持只發首次 500。
+- npm test：83 項通過。驗證指定身分、只補一次、保留局數與建立時間，以及最後一次押注／中獎／猜錯流程。
+- Firebase Realtime Database 模擬器 12 組檢查通過。包含競爭 transaction 僅一次成功、錯誤或未驗證 email、非 Google provider、跨帳號、非零餘額、押注中、待領 bonus、任意補分金額及同時變更局數均拒絕。
+- npm run check 與 git diff --check 通過。未代登入或修改真實玩家存檔；補分會由符合條件的帳號登入或遊玩時觸發。

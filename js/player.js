@@ -1,7 +1,7 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, placeBet, BET_COST, unpaidBet, slotMultiplier,
   clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier } from './core.js?v=retro24';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
-import { bootAccountUI } from './account-ui.js?v=retro24';
+import { bootAccountUI } from './account-ui.js?v=retro27';
 import { animateCollection } from './collection.js?v=retro20';
 import { createMusicPlayer, roundMusic } from './music.js?v=retro26';
 

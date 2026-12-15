@@ -1,4 +1,4 @@
-import { connectAccount } from './account.js?v=retro24';
+import { connectAccount } from './account.js?v=retro27';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 
@@ -44,6 +44,9 @@ export async function bootAccountUI(callbacks) {
       onSession(user, loading) {
         $('login-panel').hidden = !!user; $('account-bar').hidden = !user;
         $('account-name').textContent = user?.name || '';
+        $('exhausted').textContent = user?.developer
+          ? '開發者測試帳號：餘額為 0 且本局已結算時，自動補至 500 元。'
+          : '餘額不足 5 元，已無法押注。一般帳號只提供首次 500 元，不會自動補分。';
         $('login').disabled = loading || !account;
         $('login').textContent = loading ? '正在讀取帳號…' : '使用 Google 帳號登入';
         callbacks.onSession(user, loading);
