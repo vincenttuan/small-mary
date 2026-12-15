@@ -1,6 +1,15 @@
 {
-  "version": 4,
-  "adminSourceCommit": "09561f84bf778ee0d7914371f4ad85327a0f334c",
+  "version": 5,
+  "adminSourceCommit": "9445f2c330b20c3ded4ab7d500a116de7d6d9b5f",
+  "dailyCheckIn": {
+    "sourceCommit": "9445f2c330b20c3ded4ab7d500a116de7d6d9b5f",
+    "enabledOn": "2026-12-16T07:26:27+08:00",
+    "points": 150,
+    "timezone": "Asia/Taipei",
+    "runtimeVerifiedAt": 1797377066265,
+    "httpProbesPassed": true,
+    "enabled": true
+  },
   "reopening": {
     "campaignId": "reopening-20261216",
     "grantedAt": 1797375942930,
