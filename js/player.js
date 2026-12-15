@@ -1,7 +1,7 @@
-import { SYMBOLS, BOARD, initialState, totalBet, totalStake, placeBet, BET_COST, unpaidBet, slotMultiplier,
-  clearBets, repeatBets, startSpin, settleSpin, collect, guess, guessMultiplier } from './core.js?v=retro24';
+import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
+  guessMultiplier } from './core.js?v=retro24';
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
-import { bootAccountUI } from './account-ui.js?v=retro28';
+import { bootAccountUI } from './account-ui.js?v=secure1';
 import { animateCollection } from './collection.js?v=retro20';
 import { createMusicPlayer, roundMusic } from './music.js?v=retro26';
 
@@ -54,9 +54,10 @@ function storageWarning(text) {
   $('storage-warning').textContent = text;
 }
 // Persist every action against the latest cloud balance before animation.
-async function change(operation) {
+async function change(action, args = {}) {
   if (!accountReady || !account) throw new Error('請先登入 Google 帳號。');
-  const changed = await account.change(operation);
+  const changed = await account.change(action, args);
+  if (action === 'collect') collectionPreview = { bonus: changed.result.amount, credits: changed.result.previousCredits };
   state = changed.state; cloudRevision = changed.revision;
   render();
   return changed.result;
@@ -164,7 +165,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   el.className = 'bet-card';
   el.innerHTML = `<button type="button" class="bet-add" data-symbol="${symbol.id}" aria-label="${symbol.name}押分"></button><div class="bet-value"><output class="number-display" aria-label="${symbol.name}押分"></output></div>`;
   el.querySelector('.bet-add').addEventListener('click', () => act(
-    () => change(s => placeBet(s, i)), betNotes[i]));
+    () => change('bet', { index: i }), betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
   payout.innerHTML = `<img src="./assets/images/${symbol.file}.png" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
@@ -237,12 +238,12 @@ async function act(action, sound = 'Click') {
   catch (error) { message(error.message || '這次操作未完成，請再試一次。', 'error'); }
   finally { actionBusy = false; applyQueuedCloud(); render(); }
 }
-$('clear').addEventListener('click', () => act(async () => { await change(clearBets); message('押分已清除，未開局的押分已退回。'); }));
-$('repeat').addEventListener('click', () => act(async () => { await change(repeatBets); message('已放好上局押分，準備開始！'); }));
+$('clear').addEventListener('click', () => act(async () => { await change('clear'); message('押分已清除，未開局的押分已退回。'); }));
+$('repeat').addEventListener('click', () => act(async () => { await change('repeat'); message('已放好上局押分，準備開始！'); }));
 $('sound').addEventListener('click', async () => {
   if (!state.sound) music.unlock();
   try {
-    if (accountReady && connected) await change(s => { s.sound = !s.sound; });
+    if (accountReady && connected) await change('sound', { enabled: !state.sound });
     else { state.sound = !state.sound; render(); }
   } catch (error) { message(error.message, 'error'); }
   if (state.sound) playSound('Click'); else stopSounds({ keepRun: !!state.pending || guessInProgress });
@@ -271,7 +272,7 @@ async function animatePending() {
       center(pending.step ? '好運，再來一次！' : '幸運正在路上', pending.step ? '免費再轉，保留本局押分' : '跟著光，等一個好結果');
       message(pending.step ? 'ONCE MORE！本次免費再轉，不再扣分。' : '跑燈中，祝你好運！');
       await animateTo(pending.index);
-      const result = await change(s => settleSpin(s, pending.id, pending.step));
+      const result = await change('settle', { id: pending.id, step: pending.step });
       if (result.kind === 'stale') { message('已同步另一個分頁的遊戲進度。'); break; }
       if (result.kind === 'again') { playSound('Bingo'); await sleep(reducedMotion.matches ? 120 : 650); continue; }
       highlight(pending.index, result.kind === 'win');
@@ -295,12 +296,7 @@ $('spin').addEventListener('click', async () => {
       let amount;
       collectionController = new AbortController();
       try {
-        ({ amount } = await change(s => {
-          const credits = s.credits;
-          const result = collect(s);
-          collectionPreview = { bonus: result.amount, credits };
-          return result;
-        }));
+        ({ amount } = await change('collect'));
         highlight(activeIndex);
         center('獎分入帳中', 'Bonus 每減 1 分，Credits 加 1 分');
         message('收分中…');
@@ -323,7 +319,7 @@ $('spin').addEventListener('click', async () => {
       showGuessNumber(0);
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
       message(`已收下 ${format(amount)} 分！本局押注已清空，請重新押注。`, 'success');
-    } else { await change(s => startSpin(s)); }
+    } else { await change('spin'); }
   }, null);
   if (state.pending) await animatePending();
 });
@@ -337,7 +333,7 @@ async function onGuess(choice) {
     $('machine').classList.add('is-guessing');
     let result;
     try {
-      result = await change(s => guess(s, choice));
+      result = await change('guess', { choice });
       center(choice === 'big' ? '你選了 Big 大' : '你選了 Small 小', '比大小開獎中…');
       message('比大小開獎中…');
       await playRunTimeline(guessRun, progress => {

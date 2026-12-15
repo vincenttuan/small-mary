@@ -1,0 +1,23 @@
+# 免費安全後端部署
+
+使用現有 Firebase Spark 與 Google Apps Script，不開通 Blaze，不啟用付費 Cloud Functions。
+
+1. 以擁有 Firebase 專案管理權限的 vincenttuan@gmail.com 建立 Apps Script 專案，名稱「小瑪莉安全計分」。
+2. 將本目錄 Code.gs 放入程式碼編輯器。開啟專案設定的「在編輯器中顯示 appsscript.json」，以本目錄同名檔內容替換。
+3. 執行 setupBackend，完成 Google 授權。這只建立隨機抽選秘密及測試讀取，沒有啟用遊戲。
+4. 部署為網頁應用程式：「以我執行」，存取為「所有人」。公開入口內部仍會驗證 Firebase Google ID token；不能靠網址直接計分。
+5. 使用部署的 /exec 網址測試 GET 健康狀態與無效登入的 POST 拒絕。
+6. 管理員將 serviceStatus 設為 {gameEnabled:false,apiUrl:"https://script.google.com/macros/s/.../exec",version:2,message:"安全升級中"}。
+7. 發布新版 player.html，完成部署後的 Google 登入、押注、Run、猜大小、Score 及失敗重試測試，才由管理員將 gameEnabled 改為 true。玩家不能改此設定。
+
+Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps-script-adapter.js 或共用遊戲規則後重新產生、測試，再建立 Apps Script 新版本部署。
+
+## 權限與免費額度
+
+擁有者的 OAuth token 只在 Apps Script 伺服器內使用，不會傳給玩家。抽選秘密位於 Script Properties，不進入 GitHub。Firebase 客戶端寫入一律禁止，包含開發者帳號；開發者補分也只由後端判斷。
+
+後端每日最多接受 3500 次操作（不是 3500 局），留出 URL Fetch 免費額度餘裕；達上限就停止計分並保留存檔，不切換至前端計分，也不自動開通付費。外部登入驗證、拒絕的請求與其他 Apps Script 專案也可能使用同一帳號配額；無法承諾抵抗大量阻斷服務攻擊。Google 配額變更時需重新評估。
+
+舊版未結算 pending 局會保留並要求人工確認，不能拿舊版自選結果直接結算。既有餘額與已產生 bonus 保留為未經證實的升級基準，不會自動刪除或視為作弊。
+
+官方參考：[Apps Script 配額](https://developers.google.com/apps-script/guides/services/quotas)、[網頁應用程式](https://developers.google.com/apps-script/guides/web)、[Firebase REST 驗證](https://firebase.google.com/docs/database/rest/auth)。

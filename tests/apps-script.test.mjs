@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
+
+const source = await readFile(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
+function fixture() {
+  let now = 100000, held = false, uuid = 0, failAfterWrite = false;
+  const store = { serviceStatus: { gameEnabled: true }, players: {}, leaderboard: {}, auditEvents: {} };
+  const properties = new Map([['DRAW_SECRET', 'test-only-secret']]);
+  const claims = { aud: 'small-mary-vincenttuan', iss: 'https://securetoken.google.com/small-mary-vincenttuan', sub: 'tester', exp: 9999999999, firebase: { sign_in_provider: 'google.com' } };
+  const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+  const response = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+  const context = vm.createContext({ console, Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: body => ({ body, setMimeType() { return this; } }) },
+    ScriptApp: { getOAuthToken: () => 'test-owner-token' },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) || null, setProperty: (key, value) => properties.set(key, value) }) },
+    LockService: { getScriptLock: () => ({ tryLock() { if (held) return false; held = true; return true; }, hasLock: () => held, releaseLock: () => { held = false; } }) },
+    Utilities: { getUuid: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0'),
+      computeHmacSha256Signature: (input, secret) => [...createHmac('sha256', secret).update(input).digest()],
+      formatDate: () => '2026-12-15', base64DecodeWebSafe: value => Buffer.from(value, 'base64url'), newBlob: value => ({ getDataAsString: () => value.toString() }) },
+    UrlFetchApp: { fetch(url, options) {
+      if (url.startsWith('https://identitytoolkit.googleapis.com/')) {
+        if (JSON.parse(options.payload).idToken !== token) return response(400, {});
+        return response(200, { users: [{ localId: 'tester', emailVerified: true, email: 'tester@example.com', displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com' }] }] });
+      }
+      assert.equal(options.headers.Authorization, 'Bearer test-owner-token');
+      const path = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean);
+      if (options.method === 'get') return response(200, path.reduce((data, key) => data?.[key], store) ?? null);
+      assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
+      const updates = JSON.parse(options.payload);
+      assert.equal(Object.keys(updates).length, 3, 'wallet, ranking, audit share one PATCH');
+      for (const [key, value] of Object.entries(updates)) {
+        const parts = key.split('/'); let parent = store;
+        for (const part of parts.slice(0, -1)) parent = parent[part] ||= {};
+        parent[parts.at(-1)] = value;
+      }
+      if (failAfterWrite) { failAfterWrite = false; throw new Error('lost response after commit'); }
+      return response(200, updates);
+    } },
+  });
+  vm.runInContext(source, context);
+  return { store, properties, token, context,
+    advance(ms) { now += ms; }, loseReply() { failAfterWrite = true; },
+    post(command, idToken = token) { return JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ command, idToken }) } }).body); } };
+}
+const command = (action, revision, args = {}, id = action) => ({ action, args, revision, requestId: `${id}_request_000000000001` });
+test('generated Apps Script performs atomic account, leaderboard and audit updates', () => {
+  const f = fixture();
+  assert.equal(f.post(command('open')).ok, true);
+  f.advance(110); assert.equal(f.post(command('bet', 0, { index: 0 })).ok, true);
+  assert.equal(f.store.players.tester.game.credits, 495);
+  assert.equal(f.store.leaderboard.tester.credits, 495);
+  assert.equal(f.store.auditEvents.tester.bet_request_000000000001.after.credits, 495);
+});
+test('lost responses retry the same request without a second debit', () => {
+  const f = fixture(); f.post(command('open')); f.advance(110); f.loseReply();
+  const bet = command('bet', 0, { index: 0 });
+  assert.equal(f.post(bet).ok, false);
+  const retried = f.post(bet); assert.equal(retried.ok, true); assert.equal(retried.data.duplicate, true);
+  assert.equal(f.store.players.tester.game.credits, 495); assert.equal(f.store.players.tester.revision, 1);
+});
+test('invalid auth, maintenance and exhausted free quotas fail closed', () => {
+  const f = fixture();
+  assert.equal(f.post(command('open'), 'bad.token.signature').error.code, 'unauthenticated');
+  f.store.serviceStatus.gameEnabled = false;
+  assert.equal(f.post(command('open')).error.code, 'unavailable');
+  f.store.serviceStatus.gameEnabled = true;
+  f.properties.set('DAILY_USAGE', JSON.stringify({ day: '2026-12-15', count: 3500 }));
+  assert.equal(f.post(command('open')).error.code, 'resource-exhausted');
+  assert.deepEqual(f.store.players, {});
+});

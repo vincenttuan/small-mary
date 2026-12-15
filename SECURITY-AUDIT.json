@@ -1,0 +1,11 @@
+{
+  "score": 1,
+  "summary": "舊版允許玩家提交開獎與獎分，已在模擬器證實可灌分。正式資料庫已封鎖客戶端寫入並停服；免費 Apps Script 後端待完成部署及端到端驗證。此評分描述舊版，不代表已判定特定玩家作弊。",
+  "findings": [
+    { "check": "Authority Source", "severity": "critical", "issue": "開獎位置與猜大小數字由瀏覽器產生，玩家可指定有利結果。", "recommendation": "只接受操作意圖，後端抽選並儲存結果，前端不能傳入結果。" },
+    { "check": "Business Logic vs. Rules", "severity": "critical", "issue": "舊規則僅限制獎分不超過 9900 或舊獎分乘 9，未核對實際圖案、押注及猜大小結果。模擬器接受偽造 9900 bonus 並收分。", "recommendation": "所有計分、補分與收分在伺服器執行，玩家沒有資料庫寫入權限。" },
+    { "check": "Replay and Concurrency", "severity": "major", "issue": "介面鎖定不能防止直接呼叫資料庫、跳過動畫或跨分頁競爭。", "recommendation": "操作 ID 去重、預期版本檢查、伺服器冷卻時間與寫入鎖。" },
+    { "check": "Derived Data Integrity", "severity": "major", "issue": "舊排行榜由前端另行同步，玩家可選擇不更新下降後的分數。", "recommendation": "餘額、排行榜及稽核事件用同一個原子更新寫入。" },
+    { "check": "Evidence Limit", "severity": "minor", "issue": "既有客戶端產生的歷史不是可信任稽核資料，不能只憑高分判定作弊。", "recommendation": "保留舊餘額為升級基準，從伺服器版開始記錄可信任的操作前後值；不自動沒收或重設分數。" }
+  ]
+}

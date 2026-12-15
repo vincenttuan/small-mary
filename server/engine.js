@@ -1,0 +1,92 @@
+import { openAccount, readAccount, isDeveloper } from '../js/account-state.js';
+import { placeBet, clearBets, repeatBets, startSpin, settleSpin, guess, collect, restoreState } from '../js/core.js';
+
+export const RUN_MS = 5852;
+export class GameError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const fail = (code, message) => { throw new GameError(code, message); };
+const specs = { open: [], bet: ['index'], clear: [], repeat: [], spin: [], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+export function identityFromAuth(auth) {
+  if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
+    fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
+  }
+  return { uid: auth.uid, email: auth.token.email, emailVerified: true,
+    displayName: auth.token.name || '玩家', photoURL: auth.token.picture || '', providerData: [{ providerId: 'google.com' }] };
+}
+export function validateCommand(command) {
+  if (!command || typeof command !== 'object' || Array.isArray(command) ||
+      Object.keys(command).some(key => !['action', 'args', 'requestId', 'revision'].includes(key))) fail('invalid-argument', '操作格式錯誤。');
+  const { action, args, requestId, revision } = command;
+  if (!Object.hasOwn(specs, action) || typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId) ||
+      !args || typeof args !== 'object' || Array.isArray(args) ||
+      Object.keys(args).length !== specs[action].length || Object.keys(args).some(key => !specs[action].includes(key))) fail('invalid-argument', '操作參數不正確。');
+  if (action !== 'open' && (!Number.isSafeInteger(revision) || revision < 0)) fail('invalid-argument', '缺少存檔版本。');
+  if (action === 'bet' && (!Number.isInteger(args.index) || args.index < 0 || args.index > 7)) fail('invalid-argument', '押注圖案錯誤。');
+  if (action === 'guess' && !['big', 'small'].includes(args.choice)) fail('invalid-argument', '請選擇大或小。');
+  if (action === 'sound' && typeof args.enabled !== 'boolean') fail('invalid-argument', '音效設定錯誤。');
+  if (action === 'settle' && (typeof args.id !== 'string' || args.id.length > 100 || !Number.isSafeInteger(args.step) || args.step < 0)) fail('invalid-argument', '局號錯誤。');
+  return command;
+}
+export function applyCommand(current, command, user, { now = Date.now(), draw, roundId } = {}) {
+  validateCommand(command);
+  const { action, args, requestId } = command;
+  const fingerprint = JSON.stringify([action, args, command.revision ?? null]);
+  if (current === null && action !== 'open') fail('failed-precondition', '請先登入建立存檔。');
+  const original = current === null ? openAccount(null, now) : current;
+  const oldEngine = original.engine?.version === 2 ? original.engine : null;
+  const receipt = oldEngine?.receipts?.[requestId];
+  if (receipt) {
+    if (receipt.fingerprint !== fingerprint) fail('already-exists', '同一操作編號不能更改內容。');
+    return { record: original, result: receipt.result, duplicate: true, receiptRevision: receipt.revision };
+  }
+  if (!oldEngine && action !== 'open') fail('failed-precondition', '請重新登入以升級安全存檔。');
+  if (action !== 'open' && command.revision !== original.revision) fail('aborted', '其他分頁已更新存檔，請依最新餘額重新操作。');
+  if (oldEngine && now - oldEngine.lastActionAt < 100) fail('resource-exhausted', '操作太快，請稍後再試。');
+  if (!['open', 'sound'].includes(action) && now < (oldEngine?.lockedUntil || 0)) fail('failed-precondition', '請等本次 Run 播放完畢。');
+  const game = readAccount(original);
+  if (!oldEngine && game.pending) fail('failed-precondition', '升級前的未結算局需要管理員確認，存檔已保留。');
+  const before = { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet };
+  let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
+  const rng = max => {
+    if (!Number.isInteger(draw) || draw < 0 || draw >= max) fail('internal', '伺服器抽選未準備完成。');
+    return draw;
+  };
+  try {
+    switch (action) {
+      case 'open': break;
+      case 'bet': placeBet(game, args.index); break;
+      case 'clear': clearBets(game); break;
+      case 'repeat': repeatBets(game); break;
+      case 'spin':
+        if (typeof roundId !== 'string' || roundId.length < 16) fail('internal', '缺少伺服器局號。');
+        startSpin(game, rng, roundId); lockedUntil = now + RUN_MS; break;
+      case 'settle': {
+        const settled = settleSpin(game, args.id, args.step, rng);
+        if (settled.kind === 'stale') fail('failed-precondition', '本局已結算或局號不符。');
+        const { state, ...details } = settled; result = details;
+        if (settled.kind === 'again') lockedUntil = now + RUN_MS;
+        break;
+      }
+      case 'guess': { const { state, ...details } = guess(game, args.choice, rng); result = details; lockedUntil = now + RUN_MS; break; }
+      case 'collect': {
+        const previousCredits = game.credits;
+        const { amount } = collect(game); result = { amount, previousCredits }; break;
+      }
+      case 'sound': game.sound = args.enabled; break;
+    }
+  } catch (error) { if (error instanceof GameError) throw error; fail('failed-precondition', error.message); }
+  let refill = false;
+  if (isDeveloper(user) && game.credits === 0 && game.bonus === 0 && game.reservedBet === 0 && !game.pending && !game.bets.some(Boolean)) {
+    game.credits = 500; refill = true;
+  }
+  if (!restoreState(game) || !Number.isSafeInteger(game.credits + game.bonus)) fail('out-of-range', '分數超過精確計算範圍。');
+  const revision = current === null ? 0 : original.revision + 1;
+  const receipts = Object.fromEntries(Object.entries(oldEngine?.receipts || {}).sort((a, b) => a[1].revision - b[1].revision).slice(-31));
+  receipts[requestId] = { fingerprint, result, revision };
+  const event = { requestId, action, at: now, revision, before,
+    after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
+  const engine = { version: 2, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
+    baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
+  return { record: { ...original, revision, game, engine }, result, duplicate: false, receiptRevision: revision };
+}

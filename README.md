@@ -9,19 +9,21 @@
 
 ## 帳號與餘額
 
+安全升級：舊版前端計分已停用。現在採用 Firebase Spark + 免費 Google Apps Script 後端，部署步驟見 [apps-script/DEPLOY.md](apps-script/DEPLOY.md)。未完成後端部署及驗證前，serviceStatus/gameEnabled 維持 false，不能恢復客戶端寫入規則。
+
 必須使用 Google 帳號登入。每個帳號首次建立雲端存檔時獲得 500 元，只發放一次。之後登入、重新整理、換裝置或清除瀏覽器資料都讀取同一 UID 的餘額。用完不補分，不提供小豬倒數或重設按鈕。舊版未登入的本機分數不匯入帳號。
 
-開發者例外：只有已驗證的 Google 帳號 vincenttuan@gmail.com，在 credits 為 0、reservedBet／bonus／bets 全為 0 且沒有 pending 時，登入或完成遊戲操作後自動補至 500。使用獨立 transaction，重試或多分頁競爭不會累加補分；保留原有局數、紀錄及首次發放資料。資料庫規則以 Firebase Auth 簽署的 email、email_verified 及 Google provider 核對，普通帳號不能使用此例外。
+開發者例外：只有已驗證的 Google 帳號 vincenttuan@gmail.com，在 credits 為 0、reservedBet／bonus／bets 全為 0 且沒有 pending 時，由後端補至 500。保留原有局數、紀錄及首次發放資料。身分由 Google 驗證的 Firebase ID token 決定，不能從前端傳入 email 或開發者身分。
 
 ## 前 100 名排行榜
 
 頂部「排行榜」顯示目前 Credits 最高的 100 名玩家；不足 100 人列出全部現有玩家，包含 0 分。Bonus 尚未收分時不計入 Credits。同分以帳號鍵固定排序，登入帳號在榜上標示「你」。Google 有提供頭像時顯示；缺少國別時留白，全部缺少時隱藏國別欄，不以語言、姓名或 IP 推測。
 
-登入新版遊戲後，玩家餘額監聽會同步 leaderboard/{uid} 的名稱、頭像、分數；排名同步失敗會顯示可重試訊息，不回滾已儲存的遊戲。排行榜查詢使用 orderByChild('credits') 與 limitToLast(100)，僅 Google 登入者能讀取；玩家只可寫自己的條目，分數必須等於私有存檔的當下 Credits。Email、押注、開獎歷史不公開。國別不提供手動選單，無資料就使用空字串。
+後端將餘額、leaderboard/{uid} 與稽核事件以同一個原子更新寫入，前端不能自行上傳或保留舊排名。排行榜查詢使用 orderByChild('credits') 與 limitToLast(100)，僅 Google 登入者能讀取。Email、押注、開獎歷史不公開。國別不提供手動選單，無資料就使用空字串。
 
-每次操作透過 Realtime Database transaction 讀取最新存檔後提交；結果成功儲存後才開始動畫。雲端紀錄使用遞增 revision，避免同帳號不同分頁覆蓋新進度。離線時停用操作，存檔無法讀取時停止遊戲，不會偷偷重設成 500 元。
+每次操作只送出意圖與操作 ID。後端使用全域寫入鎖、遞增 revision、操作 ID 去重與 5.852 秒冷卻時間，抽選及計算後才儲存並回傳動畫結果。網路失敗重試沿用相同操作 ID，不重複扣款或收分。離線與配額耗盡時停止計分，不退回前端自行計算。
 
-資料位於 players/{uid}，僅相同 Google UID 可讀寫；禁止列舉他人帳號、匿名讀寫、刪除存檔、重設首次發放資訊及一般帳號直接補回零元餘額。開發者補分僅允許上述條件下由 0 補至 500。抽選仍由瀏覽器執行，並非完整的伺服器防作弊系統，不適用於有獎品的競賽。
+資料位於 players/{uid}，相同 Google UID 僅能讀取。玩家與開發者均不能直接寫入積分、排行榜或稽核資料；只有可信任後端有寫入權限。舊餘額保留為未經驗證的升級基準，不只憑高分判定作弊。安全檢查見 [SECURITY-AUDIT.json](SECURITY-AUDIT.json)。比大小連勝乘至 9 倍仍是原遊戲規則，因此高分本身不代表異常。
 
 ## LINE 與 Google 登入
 
@@ -62,9 +64,10 @@ Run.mp3 已放大 12 dB，192 kbps MP3；播放音量 100%。跑燈跟隨音軌 
 
 Node.js 22 以上。npm install 後，npm run serve；在已允許的 http://localhost:4173/player.html 測試登入。不能以 file:// 開啟 ES modules。
 
-- npm test：遊戲規則、500 元初始餘額、用完不補分、重登入不重領、收分動畫。
+- npm run build:backend：產生可部署的 Apps Script Code.gs。
+- npm test：遊戲規則、伺服器指令驗證、防重放、冷卻時間、Apps Script 原子更新、免費額度及既有音效動畫。
 - npm run check：所有 js 模組語法。
-- npx -y firebase-tools@latest emulators:exec --only database --project demo-small-mary "npm run test:rules"：本機模擬器驗證帳號隔離、首次發放、禁止刪除重領、正常押注／猜大小／收分。
+- npx -y firebase-tools@latest emulators:exec --only database --project demo-small-mary "npm run test:rules"：隔離重現舊版自選結果／偽造 bonus；驗證新規則拒絕所有客戶端寫入，保留帳號隔離與有限排行榜讀取。
 
 ## 發布
 

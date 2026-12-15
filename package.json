@@ -7,7 +7,8 @@
     "test": "node --test tests/*.test.mjs",
     "serve": "node scripts/serve.mjs",
     "check": "node scripts/check.mjs",
-    "test:rules": "node tests/rules.mjs"
+    "test:rules": "node tests/security-rules.mjs",
+    "build:backend": "node scripts/build-apps-script.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

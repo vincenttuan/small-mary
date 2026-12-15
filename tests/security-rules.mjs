@@ -1,0 +1,56 @@
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { ref, set, get, update, query, orderByChild, limitToLast } from 'firebase/database';
+import { readFile } from 'node:fs/promises';
+import { openAccount, changeAccount } from '../js/account-state.js';
+import { placeBet, startSpin, settleSpin, collect } from '../js/core.js';
+import assert from 'node:assert/strict';
+
+const claims = { email: 'tester@example.com', email_verified: true, firebase: { sign_in_provider: 'google.com' } };
+const legacy = await initializeTestEnvironment({ projectId: 'demo-small-mary-legacy', database: { host: '127.0.0.1', port: 9127,
+  rules: await readFile(new URL('./fixtures/legacy-database.rules.json', import.meta.url), 'utf8') } });
+try {
+  const db = legacy.authenticatedContext('tester', claims).database();
+  const target = ref(db, 'players/tester'); let record = openAccount(null);
+  await assertSucceeds(set(target, record));
+  for (const operation of [s => placeBet(s, 0), s => startSpin(s, () => 3, 'attacker-selected-result'), s => settleSpin(s, 'attacker-selected-result', 0), collect]) {
+    record = changeAccount(record, operation).record; await assertSucceeds(set(target, record));
+  }
+  assert.equal(record.game.credits, 595);
+  console.log('REPRODUCED legacy: client-selected winning slot increases 500 to 595');
+  for (const operation of [s => placeBet(s, 0), s => startSpin(s, () => 2, 'forged-bonus'), s => { s.pending = null; s.bonus = 9900; s.guessBase = 9900; }, collect]) {
+    record = changeAccount(record, operation).record; await assertSucceeds(set(target, record));
+  }
+  assert.equal(record.game.credits, 10490);
+  console.log('REPRODUCED legacy: unrelated outcome accepted forged bonus of 9900');
+} finally { await legacy.cleanup(); }
+
+const env = await initializeTestEnvironment({ projectId: 'demo-small-mary', database: { host: '127.0.0.1', port: 9127,
+  rules: await readFile(new URL('../firebase/database.rules.json', import.meta.url), 'utf8') } });
+try {
+  await env.clearDatabase();
+  const record = openAccount(null);
+  await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database()), { players: { tester: record, other: record },
+    leaderboard: { tester: { name: '玩家', credits: 500 }, zero: { name: '零分玩家', credits: 0 } },
+    serviceStatus: { gameEnabled: false }, auditEvents: { tester: { request: { credits: 500 } } } }));
+  const db = env.authenticatedContext('tester', claims).database();
+  const guest = env.unauthenticatedContext().database();
+  const developer = env.authenticatedContext('tester', { ...claims, email: 'vincenttuan@gmail.com' }).database();
+  for (const client of [db, developer, guest]) {
+    for (const path of ['players/tester', 'players/new-user', 'leaderboard/tester', 'auditEvents/tester', 'serviceStatus']) {
+      await assertFails(set(ref(client, path), record));
+      await assertFails(set(ref(client, path), null));
+    }
+    await assertFails(update(ref(client, 'players/tester/game'), { credits: 99999, bonus: 9900 }));
+    await assertFails(update(ref(client), { 'players/tester/game/credits': 99999, 'leaderboard/tester/credits': 99999 }));
+  }
+  await assertSucceeds(get(ref(db, 'players/tester')));
+  await assertFails(get(ref(db, 'players/other'))); await assertFails(get(ref(guest, 'players/tester')));
+  await assertFails(get(ref(db, 'auditEvents/tester'))); await assertFails(get(ref(db, 'players')));
+  const top = await assertSucceeds(get(query(ref(db, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
+  assert.equal(top.val().zero.credits, 0);
+  await assertFails(get(ref(db, 'leaderboard')));
+  await assertFails(get(query(ref(db, 'leaderboard'), orderByChild('credits'), limitToLast(101))));
+  await assertFails(get(query(ref(guest, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
+  await assertSucceeds(get(ref(guest, 'serviceStatus')));
+  console.log('PASS secure rules: all client score/create/delete/audit/ranking writes denied, private reads protected, bounded ranking reads retained');
+} finally { await env.cleanup(); }
