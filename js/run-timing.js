@@ -12,6 +12,24 @@ export function wheelIndexAt(start, target, progress) {
   return (start + step) % 24;
 }
 
+// Before the result arrives, move forward continuously. Once known, calculate
+// the remaining forward path from the current position without jumping lamps.
+export function liveWheel(start) {
+  let travel = 0, landing = null;
+  return (progress, target) => {
+    if (progress === 1) return Number.isInteger(target) ? target : null;
+    if (!landing && Number.isInteger(target)) {
+      const delta = (target - start - travel % 24 + 48) % 24;
+      landing = { at: progress, from: travel, steps: delta + Math.ceil((1 - progress) * 2) * 24 };
+    }
+    if (landing) {
+      const p = Math.max(0, Math.min(1, (progress - landing.at) / (1 - landing.at)));
+      travel = landing.from + landing.steps * (1 - (1 - p) ** 2);
+    } else travel = Math.max(travel, progress * 96);
+    return (start + Math.floor(travel)) % 24;
+  };
+}
+
 export function playRunTimeline(sound, onProgress, options = {}) {
   const now = options.now ?? (() => performance.now());
   const requestFrame = options.requestFrame ?? (fn => requestAnimationFrame(fn));
@@ -27,16 +45,19 @@ export function playRunTimeline(sound, onProgress, options = {}) {
     let lastPosition = 0;
     let lastProgressAt = now();
 
-    function complete() {
+    function finish(cancelled = false) {
       if (finished) return;
       finished = true;
       cancelFrame(frame);
       sound.removeEventListener('ended', complete);
       sound.removeEventListener('error', useFallback);
+      options.signal?.removeEventListener('abort', abort);
       sound.pause();
-      onProgress(1);
-      resolve({ mode: fallback ? 'silent' : 'audio' });
+      if (!cancelled) onProgress(1);
+      resolve({ mode: fallback ? 'silent' : 'audio', ...(cancelled ? { cancelled: true } : {}) });
     }
+    function complete() { finish(); }
+    function abort() { finish(true); }
     function useFallback() {
       if (finished || fallback) return;
       fallback = true;
@@ -64,6 +85,8 @@ export function playRunTimeline(sound, onProgress, options = {}) {
     }
 
     sound.loop = false;
+    if (options.signal?.aborted) { abort(); return; }
+    options.signal?.addEventListener('abort', abort, { once: true });
     sound.currentTime = 0;
     sound.addEventListener('ended', complete);
     sound.addEventListener('error', useFallback);

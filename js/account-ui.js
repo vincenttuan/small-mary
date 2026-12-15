@@ -1,4 +1,4 @@
-import { connectAccount } from './account.js?v=secure2';
+import { connectAccount } from './account.js?v=fast1';
 import { setupLeaderboard } from './leaderboard-ui.js?v=retro28';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);

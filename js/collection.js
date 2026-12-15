@@ -1,4 +1,5 @@
-// Visual transfer only: the full award must already be saved before starting.
+// Visual transfer only: callers keep this preview separate from saved balances
+// and wait for server confirmation before unlocking play or claiming success.
 // Never catch up by skipping values after a slow frame: each visible step is 1.
 export function animateCollection({ amount, credits, onStep, signal,
   requestFrame = requestAnimationFrame, cancelFrame = cancelAnimationFrame }) {
