@@ -21,6 +21,7 @@ for name, payload, expected in [
     ('forged-token', {'command': command, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
     ('injected-score', {'command': {**command, 'args': {'credits': 999999}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
     ('selected-spin-requires-auth', {'command': {**command, 'action': 'spinSelection', 'revision': 0, 'args': {'bets': [1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
+    ('resolved-play-requires-auth', {'command': {**command, 'action': 'playSelection', 'revision': 0, 'args': {'bets': [1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
     ('negative-bet-count', {'command': {**command, 'action': 'spinSelection', 'revision': 0, 'args': {'bets': [-1,0,0,0,0,0,0,0]}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
 ]:
     result, cors = request(payload)

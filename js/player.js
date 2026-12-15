@@ -1,7 +1,7 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=retro30';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=fast1';
+import { bootAccountUI } from './account-ui.js?v=fast2';
 import { previewSelection, sameBetBalance } from './bet-selection.js?v=fast1';
 import { withImmediateFeedback } from './action-feedback.js?v=fast1';
 import { animateCollection } from './collection.js?v=retro20';
@@ -25,6 +25,7 @@ let animating = false;
 let actionBusy = false;
 let suppressStorageAnimation = false;
 let selectedBets = null, serverReadyAt = 0, preferredSound = null;
+let spinInProgress = false, spinPreviewBets = null, spinPreviewHistory = null;
 try { const saved = localStorage.getItem('small-mary:sound'); if (saved !== null) preferredSound = saved === 'true'; } catch {}
 function displayState() { return previewSelection(state, selectedBets); }
 function acceptState(next, revision) {
@@ -113,7 +114,7 @@ function stopSounds({ keepRun = false } = {}) {
 function syncWinReminder() {
   guessRun.muted = !state.sound || document.hidden;
   music.setTrack(roundMusic({ sound: state.sound, hidden: document.hidden,
-    bonus: collectionPreview ? 0 : state.bonus, pending: state.pending, guessing: guessInProgress,
+    bonus: collectionPreview ? 0 : state.bonus, pending: state.pending, guessing: guessInProgress || spinInProgress,
     collecting: !!collectionPreview?.bonus }));
 }
 function stopRun() { audio.get('Run')?.pause(); }
@@ -196,9 +197,9 @@ function highlight(index, winner = false) {
   activeIndex = index;
 }
 function render() {
-  const view = displayState();
+  const view = { ...displayState(), ...(spinPreviewBets ? { bets: spinPreviewBets } : {}) };
   digits($('credits'), collectionPreview?.credits ?? view.credits, 7, selectedBets ? '選取後可用積分 ' : '目前積分 ');
-  digits($('bonus'), collectionPreview?.bonus ?? guessPreviewBonus ?? state.bonus, 6, '本次獎分 ');
+  digits($('bonus'), collectionPreview?.bonus ?? guessPreviewBonus ?? (spinInProgress ? 0 : state.bonus), 6, '本次獎分 ');
   digits($('draw-number'), guessPreviewMultiplier ?? guessMultiplier(state), 1, '本局獎分倍率 ');
   $('total-bet').textContent = totalStake(view);
   $('sound').setAttribute('aria-pressed', String(state.sound));
@@ -221,7 +222,7 @@ function render() {
   $('spin').classList.toggle('collect', !!state.bonus || !!collectionPreview);
   $('spin').setAttribute('aria-label', collectionPreview ? 'Score 收分中' : state.pending || animating ? '跑燈中' : state.bonus ? `Score 收下 ${format(state.bonus)} 分` : 'Spin 開始跑燈');
   $('machine').classList.toggle('is-collecting', !!collectionPreview);
-  $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating;
+  $('gamble-panel').hidden = (!state.bonus && guessPreviewBonus === null) || !!state.pending || animating || spinInProgress;
   $('guess-count').textContent = `已猜 ${state.bonus ? state.guesses : 0} 次 · 可繼續挑戰`;
   $('guess-small').disabled = $('guess-big').disabled = unavailable || !state.bonus || actionBusy || animating;
   $('center-big').disabled = $('center-small').disabled = $('guess-big').disabled;
@@ -230,10 +231,11 @@ function render() {
   $('exhausted').hidden = !accountReady || view.credits >= BET_COST || !!state.bonus || !!state.pending || !!totalBet(view) || !!collectionPreview;
   $('round-count').textContent = `${state.round} 局`;
   const list = $('history'); list.replaceChildren();
-  if (!state.history.length) {
+  const history = spinPreviewHistory ?? state.history;
+  if (!history.length) {
     const empty = document.createElement('li'); empty.className = 'empty-history'; empty.textContent = '你的第一份好運，準備登場。'; list.append(empty);
   }
-  for (const item of state.history) {
+  for (const item of history) {
     const li = document.createElement('li');
     const round = document.createElement('span'); round.className = 'history-round'; round.textContent = `#${item.round}`;
     const label = document.createElement('span'); label.textContent = item.label;
@@ -293,7 +295,14 @@ async function animateTo(target, signal) {
 }
 
 async function animatePending(firstRun = null) {
-  if (animating || !state.pending) return;
+  if (animating || actionBusy || !state.pending) return;
+  if (state.pending.fastFlow && !actionBusy) {
+    await act(async () => {
+      await animateTo(state.pending.index); await waitForServer();
+      await playSelectedRound(null);
+    }, null);
+    return;
+  }
   animating = true; render();
   try {
     while (state.pending) {
@@ -319,6 +328,44 @@ async function animatePending(firstRun = null) {
   } catch (error) {
     message(`遊戲已保留進度，請重新整理接續。${error.message || ''}`, 'error');
   } finally { stopRun(); animating = false; applyQueuedCloud(); render(); }
+}
+
+async function playSelectedRound(bets) {
+  let next = bets ? { action: 'playSelection', args: { bets } } : {
+    action: 'continuePlay', args: { id: state.pending.id, step: state.pending.step },
+  };
+  try {
+    while (next) {
+      spinInProgress = true; spinPreviewBets = [...(bets ?? state.pending.bets)];
+      spinPreviewHistory = state.history;
+      center('幸運正在路上', next.action === 'continuePlay' ? '免費再轉，保留本局押分' : '正在確認押注');
+      message('跑燈中，祝你好運！'); render();
+      const command = next;
+      const result = await withImmediateFeedback({
+        confirm: () => change(command.action, command.args),
+        animate: ({ signal, result: confirmed }) => animateTo(() => confirmed()?.index, signal),
+        onWaiting: () => message('網路回覆較慢，正在等待已確認的開獎結果…'),
+      });
+      spinInProgress = false; spinPreviewBets = null; spinPreviewHistory = null;
+      render(); highlight(result.index, result.kind === 'win');
+      if (result.kind === 'win') {
+        center('比大小，累計倍率！', `贏得 ${format(result.win)} 分`);
+        message(`中了 ${result.label}！按 Big／Small 比大小，或按 Score 收分。`, 'success');
+        next = null;
+      } else if (result.kind === 'again') {
+        playSound('Bingo'); message('ONCE MORE！本次免費再轉，不再扣分。');
+        next = { action: 'continuePlay', args: { id: state.pending.id, step: state.pending.step } };
+        bets = null;
+      } else {
+        playSound('NoBingo'); center('下一圈，好運見', result.label);
+        message(`停在${result.label}，這次沒有押中，再試試手氣！`); next = null;
+      }
+      await waitForServer();
+    }
+  } finally {
+    spinInProgress = false; spinPreviewBets = null; spinPreviewHistory = null;
+    stopRun(); render();
+  }
 }
 
 $('spin').addEventListener('click', async () => {
@@ -361,13 +408,7 @@ $('spin').addEventListener('click', async () => {
       message(`已收下 ${format(amount)} 分！本局押注已清空，請重新押注。`, 'success');
     } else {
       const bets = [...displayState().bets];
-      center('幸運正在路上', '正在確認押注'); message('跑燈中，祝你好運！');
-      await withImmediateFeedback({
-        confirm: () => change('spinSelection', { bets }),
-        animate: ({ signal }) => animateTo(() => state.pending?.index, signal),
-        onWaiting: () => message('正在等待伺服器確認結果…'),
-      });
-      if (state.pending) await animatePending(Promise.resolve());
+      await playSelectedRound(bets);
     }
   }, null);
   if (state.pending) await animatePending();
@@ -475,6 +516,7 @@ bootAccountUI({
   onSession(user, loading) {
     accountReady = false; cloudRevision = -1; queuedCloud = null;
     selectedBets = null; serverReadyAt = 0;
+    spinInProgress = false; spinPreviewBets = null; spinPreviewHistory = null;
     collectionController?.abort(); stopSounds();
     state = initialState(); state.credits = 0;
     if (preferredSound !== null) state.sound = preferredSound;

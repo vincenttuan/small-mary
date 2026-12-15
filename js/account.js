@@ -1,6 +1,7 @@
 import { firebaseConfig } from './firebase-config.js?v=retro21';
 import { readAccount, isDeveloper } from './account-state.js?v=retro27';
 import { rankLeaderboard } from './leaderboard.js?v=retro28';
+import { needsAccountOpen } from './account-loading.js?v=fast1';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -64,11 +65,17 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       stopLeaderboard = dbSdk.onValue(dbSdk.query(dbSdk.ref(db, 'leaderboard'), dbSdk.orderByChild('credits'), dbSdk.limitToLast(100)), snapshot => {
         if (session === generation) onLeaderboard(rankLeaderboard(snapshot.val()));
       }, () => { if (session === generation) onLeaderboard(null, '排行榜暫時無法載入，請重新整理再試。'); });
-      const status = (await dbSdk.get(dbSdk.ref(db, 'serviceStatus'))).val();
+      const [statusSnapshot, savedSnapshot] = await Promise.all([
+        dbSdk.get(dbSdk.ref(db, 'serviceStatus')),
+        dbSdk.get(dbSdk.ref(db, `players/${user.uid}`)),
+      ]);
+      const status = statusSnapshot.val(), saved = savedSnapshot.val();
       if (session !== generation) return;
       updateService(status);
       if (!enabled) throw new Error(status?.message || '安全升級中，存檔已保留。');
-      const opened = await execute({ action: 'open', args: {}, requestId: crypto.randomUUID() });
+      const opened = needsAccountOpen(saved, user)
+        ? await execute({ action: 'open', args: {}, requestId: crypto.randomUUID() })
+        : { state: readAccount(saved), revision: saved.revision };
       if (session !== generation) return;
       revision = opened.revision; onState(opened.state, revision);
       stopWatching = dbSdk.onValue(dbSdk.ref(db, `players/${user.uid}`), snapshot => {
