@@ -1,5 +1,15 @@
 {
   "version": 4,
+  "adminSourceCommit": "09561f84bf778ee0d7914371f4ad85327a0f334c",
+  "reopening": {
+    "campaignId": "reopening-20261216",
+    "grantedAt": 1797375942930,
+    "openedAt": 1797376006633,
+    "accounts": 19,
+    "pointsPerAccount": 200,
+    "totalPoints": 3800,
+    "verified": true
+  },
   "deployedOn": "2026-12-16",
   "scriptId": "1qnvGWPn1qwWCBZAkq3age-VRSWWhBP3k1KZJBPz35t0Dl_bm7OGATa-U",
   "deploymentId": "AKfycbzaDRoyYMY_QJFUdRIEADV1AAKuHKma5bvLy2Nqo2ukWiPennHsXJR92GY-nOgFSO0G",

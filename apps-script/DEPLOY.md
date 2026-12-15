@@ -14,8 +14,6 @@
 
 Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps-script-adapter.js 或共用遊戲規則後重新產生、測試，再建立 Apps Script 新版本部署。
 
-## 權限與免費額度
-
 ## 第一階段重新開放與一次補發
 
 1. 發布含補發通知的新前端，維持 `gameEnabled=false`。
