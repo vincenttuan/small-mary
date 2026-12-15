@@ -8,7 +8,9 @@
 4. 部署為網頁應用程式：「以我執行」，存取為「所有人」。公開入口內部仍會驗證 Firebase Google ID token；不能靠網址直接計分。
 5. 使用部署的 /exec 網址測試 GET 健康狀態與無效登入的 POST 拒絕。
 6. 管理員將 serviceStatus 設為 {gameEnabled:false,apiUrl:"https://script.google.com/macros/s/.../exec",version:2,message:"安全升級中"}。
-7. 發布新版 player.html，完成部署後的 Google 登入、押注、Run、猜大小、Score 及失敗重試測試，才由管理員將 gameEnabled 改為 true。玩家不能改此設定。
+7. 在編輯器執行 verifyBackendRuntime，使用 backendChecks 下的合成資料驗證實際 Google 執行環境、Firebase 往返、押分、結算、猜大小與防重複；不變更任何玩家紀錄。
+8. 發布新版 player.html，將 serviceStatus.developerTesting 設為 true，在 gameEnabled=false 期間僅允許經 Google 驗證的指定開發者帳號測試。正式玩家仍暫停；玩家不能更改此設定或透過前端偽造開發者身分。
+9. 完成部署後的 Google 登入、押注、Run、猜大小、Score 及失敗重試測試，才由管理員將 gameEnabled 改為 true，並移除 developerTesting。
 
 Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps-script-adapter.js 或共用遊戲規則後重新產生、測試，再建立 Apps Script 新版本部署。
 

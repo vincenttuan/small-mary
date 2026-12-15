@@ -11,16 +11,21 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   await authSdk.setPersistence(auth, authSdk.browserLocalPersistence);
   let currentUser = null, generation = 0, revision = -1, pendingRequest = null;
   let stopWatching, stopLeaderboard, connected = false, enabled = false, endpoint = '';
+  let serviceStatus = null;
+  function updateService(status) {
+    serviceStatus = status;
+    enabled = status?.gameEnabled === true || (status?.developerTesting === true && isDeveloper(currentUser));
+    endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
+    const notice = document.getElementById('maintenance-notice');
+    notice.hidden = status?.gameEnabled === true;
+    if (!notice.hidden) notice.textContent = enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。' : status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
+    onConnection(connected && enabled);
+  }
   dbSdk.onValue(dbSdk.ref(db, '.info/connected'), snapshot => {
     connected = snapshot.val() === true; onConnection(connected && enabled);
   });
   dbSdk.onValue(dbSdk.ref(db, 'serviceStatus'), snapshot => {
-    const status = snapshot.val(); enabled = status?.gameEnabled === true;
-    endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
-    const notice = document.getElementById('maintenance-notice');
-    notice.hidden = enabled;
-    if (!enabled) notice.textContent = status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
-    onConnection(connected && enabled);
+    updateService(snapshot.val());
   });
   async function execute(command) {
     const player = currentUser, session = generation;
@@ -49,6 +54,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   authSdk.onAuthStateChanged(auth, async user => {
     const session = ++generation;
     stopWatching?.(); stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
+    updateService(serviceStatus);
     onSession(null, !!user);
     if (!user) return;
     try {
@@ -60,8 +66,8 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       }, () => { if (session === generation) onLeaderboard(null, '排行榜暫時無法載入，請重新整理再試。'); });
       const status = (await dbSdk.get(dbSdk.ref(db, 'serviceStatus'))).val();
       if (session !== generation) return;
-      endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
-      if (status?.gameEnabled !== true) throw new Error(status?.message || '安全升級中，存檔已保留。');
+      updateService(status);
+      if (!enabled) throw new Error(status?.message || '安全升級中，存檔已保留。');
       const opened = await execute({ action: 'open', args: {}, requestId: crypto.randomUUID() });
       if (session !== generation) return;
       revision = opened.revision; onState(opened.state, revision);

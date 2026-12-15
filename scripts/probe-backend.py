@@ -1,0 +1,27 @@
+"""Non-mutating deployed endpoint probes. Never uses a real player token."""
+import json
+import urllib.request
+import sys
+
+url = sys.argv[1]
+def request(payload=None):
+    req = urllib.request.Request(url,
+        data=None if payload is None else json.dumps(payload).encode(),
+        headers={'Content-Type': 'text/plain;charset=UTF-8',
+                 'Origin': 'https://vincenttuan.github.io'})
+    with urllib.request.urlopen(req, timeout=50) as response:
+        return json.load(response), response.headers.get('Access-Control-Allow-Origin')
+
+health, cors = request()
+assert health == {'service': 'small-mary-secure-game', 'version': 2}, health
+print(json.dumps({'check': 'health', 'passed': True, 'cors': cors}))
+command = {'action': 'open', 'args': {}, 'requestId': 'probe_readonly_00000001'}
+for name, payload, expected in [
+    ('missing-token', {'command': command}, 'unauthenticated'),
+    ('forged-token', {'command': command, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
+    ('injected-score', {'command': {**command, 'args': {'credits': 999999}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
+]:
+    result, cors = request(payload)
+    assert result.get('ok') is False and result.get('error', {}).get('code') == expected, result
+    assert cors == '*', f'Browser POST response missing CORS: {cors}'
+    print(json.dumps({'check': name, 'passed': True, 'code': expected, 'cors': cors}))

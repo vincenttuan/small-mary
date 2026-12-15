@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
 
 const source = await readFile(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
-function fixture() {
+function fixture(email = 'tester@example.com') {
   let now = 100000, held = false, uuid = 0, failAfterWrite = false;
   const store = { serviceStatus: { gameEnabled: true }, players: {}, leaderboard: {}, auditEvents: {} };
   const properties = new Map([['DRAW_SECRET', 'test-only-secret']]);
@@ -23,11 +23,15 @@ function fixture() {
     UrlFetchApp: { fetch(url, options) {
       if (url.startsWith('https://identitytoolkit.googleapis.com/')) {
         if (JSON.parse(options.payload).idToken !== token) return response(400, {});
-        return response(200, { users: [{ localId: 'tester', emailVerified: true, email: 'tester@example.com', displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com' }] }] });
+        return response(200, { users: [{ localId: 'tester', emailVerified: true, email, displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com' }] }] });
       }
       assert.equal(options.headers.Authorization, 'Bearer test-owner-token');
       const path = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean);
       if (options.method === 'get') return response(200, path.reduce((data, key) => data?.[key], store) ?? null);
+      if (options.method === 'put' && path.join('/') === 'backendChecks/latestRuntime') {
+        store.backendChecks.latestRuntime = JSON.parse(options.payload);
+        return response(200, store.backendChecks.latestRuntime);
+      }
       assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
       const updates = JSON.parse(options.payload);
       assert.equal(Object.keys(updates).length, 3, 'wallet, ranking, audit share one PATCH');
@@ -70,4 +74,25 @@ test('invalid auth, maintenance and exhausted free quotas fail closed', () => {
   f.properties.set('DAILY_USAGE', JSON.stringify({ day: '2026-12-15', count: 3500 }));
   assert.equal(f.post(command('open')).error.code, 'resource-exhausted');
   assert.deepEqual(f.store.players, {});
+});
+
+test('maintenance testing requires both the verified developer identity and admin flag', () => {
+  const ordinary = fixture();
+  ordinary.store.serviceStatus = { gameEnabled: false, developerTesting: true };
+  assert.equal(ordinary.post(command('open')).error.code, 'unavailable');
+  const developer = fixture('vincenttuan@gmail.com');
+  developer.store.serviceStatus = { gameEnabled: false };
+  assert.equal(developer.post(command('open')).error.code, 'unavailable');
+  developer.store.serviceStatus.developerTesting = true;
+  assert.equal(developer.post(command('open')).ok, true);
+  assert.equal(developer.post(command('open'), 'fake.token.signature').error.code, 'unauthenticated');
+});
+
+test('editor runtime smoke test uses only synthetic diagnostic records', () => {
+  const f = fixture();
+  f.context.verifyBackendRuntime();
+  assert.equal(f.store.backendChecks.latestRuntime.passed, true);
+  assert.deepEqual(f.store.players, {});
+  assert.deepEqual(f.store.leaderboard, {});
+  assert.deepEqual(f.store.auditEvents, {});
 });
