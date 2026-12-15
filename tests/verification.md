@@ -116,3 +116,10 @@
 - npm test：83 項通過。驗證指定身分、只補一次、保留局數與建立時間，以及最後一次押注／中獎／猜錯流程。
 - Firebase Realtime Database 模擬器 12 組檢查通過。包含競爭 transaction 僅一次成功、錯誤或未驗證 email、非 Google provider、跨帳號、非零餘額、押注中、待領 bonus、任意補分金額及同時變更局數均拒絕。
 - npm run check 與 git diff --check 通過。未代登入或修改真實玩家存檔；補分會由符合條件的帳號登入或遊玩時觸發。
+
+## 2026-12-15：前 100 名排行榜與 Google 頭像
+
+- 排名依 Credits 降冪，最多 100 人，保留 0 分；Google 頭像可選，無國別時不推測、不顯示未設定文字。
+- npm test：86 項通過，包含不足 100 人、超過 100 人、0 分、同分固定排序、非法分數、頭像網址與不以 Email 作為公開名稱。
+- Firebase Realtime Database 模擬器 14 組檢查通過：排行榜僅限 Google 登入的前 100 名查詢；禁止任意分數、代寫他人、公開額外 Email、杜撰國別及無效頭像網域。私有玩家存檔仍不可跨帳號讀取。
+- npm run check 與 git diff --check 通過。內建瀏覽器無法連入本機測試伺服器，未完成本次視覺版面檢查；沒有代登入真實 Google 玩家帳號。

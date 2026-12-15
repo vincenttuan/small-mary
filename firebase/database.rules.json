@@ -2,6 +2,20 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "leaderboard": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'credits' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 100",
+      ".indexOn": ["credits"],
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com'",
+        ".write": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com' && newData.exists() && root.child('players').child($uid).exists()",
+        ".validate": "newData.hasChildren(['name','credits','country','photoURL'])",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40 && !newData.val().contains('@')" },
+        "credits": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 == 0 && newData.val() == root.child('players').child($uid).child('game/credits').val()" },
+        "country": { ".validate": "newData.isString() && (newData.val() == '' || (data.exists() && newData.val() == data.val()))" },
+        "photoURL": { ".validate": "newData.isString() && newData.val().length <= 2048 && (newData.val() == '' || newData.val().matches(/^https:\\/\\/[a-zA-Z0-9.-]+[.](googleusercontent|ggpht)[.]com\\/.*$/))" },
+        "$other": { ".validate": false }
+      }
+    },
     "players": {
       "$uid": {
         ".read": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com'",

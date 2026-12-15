@@ -1,9 +1,11 @@
-import { connectAccount } from './account.js?v=retro27';
+import { connectAccount } from './account.js?v=retro28';
+import { setupLeaderboard } from './leaderboard-ui.js?v=retro28';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
   let account;
+  const leaderboard = setupLeaderboard({ document });
   function showError(error) {
     const messages = {
       'auth/popup-blocked': '請允許 Google 登入視窗，並使用外部 Chrome 或 Safari 開啟。',
@@ -42,6 +44,7 @@ export async function bootAccountUI(callbacks) {
   try {
     account = await connectAccount({
       onSession(user, loading) {
+        leaderboard.session(user);
         $('login-panel').hidden = !!user; $('account-bar').hidden = !user;
         $('account-name').textContent = user?.name || '';
         $('exhausted').textContent = user?.developer
@@ -52,6 +55,7 @@ export async function bootAccountUI(callbacks) {
         callbacks.onSession(user, loading);
       },
       onState: callbacks.onState,
+      onLeaderboard: (rows, error) => leaderboard.update(rows, error),
       onConnection(online) {
         $('connection').textContent = online ? '雲端已連線' : '離線，暫停遊戲';
         callbacks.onConnection(online);

@@ -7,17 +7,18 @@
 <meta name="description" content="原版彩虹機台小瑪莉，復古七段數字、跑燈與比大小。手機電腦都能玩。">
 <title>小瑪莉 BAR 台｜復古原版</title>
 <link rel="icon" href="./assets/images/Apple.png">
-<link rel="stylesheet" href="./css/player.css?v=retro10">
-<script type="module" src="./js/player.js?v=retro27"></script>
+<link rel="stylesheet" href="./css/player.css?v=retro28">
+<script type="module" src="./js/player.js?v=retro28"></script>
 </head>
 <body>
 <main class="app-shell">
-  <header class="topbar"><h1>小瑪莉 BAR 台</h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="help" type="button">玩法</button></div></header>
+  <header class="topbar"><h1>小瑪莉 BAR 台</h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
   <div id="storage-warning" class="notice" role="status" hidden></div>
   <button id="music-retry" class="notice" type="button" hidden>點一下恢復遊戲音樂</button>
   <section id="login-panel" class="account-panel" aria-labelledby="login-title">
     <h2 id="login-title">登入小瑪莉</h2>
     <p id="login-intro">每個 Google 帳號首次獲得 500 元。餘額自動保存，一般帳號用完不再補分。</p>
+    <p>登入遊玩後，玩家名稱、Google 頭像及 Credits 會列入排行榜，供已登入的玩家查看。</p>
     <button id="login" type="button" disabled>正在準備 Google 登入…</button>
     <p id="login-error" role="alert"></p>
     <details id="browser-help"><summary>從 LINE 開啟或無法登入？</summary>
@@ -66,6 +67,14 @@
       <h3>每個帳號首次 500 元</h3><p>一般 Google 帳號只在首次建立時獲得 500 元，用完不再補分。指定開發者測試帳號在餘額為 0、沒有未結算押注或待領獎分時，自動補至 500 元。積分不足 5 分時無法新增押注，可按「清除」退回尚未開局的押分。</p>
       <h3>存檔與操作</h3><p>進度、待領獎分及音效設定儲存在 Google 帳號的雲端紀錄。重新登入、換裝置或清除瀏覽器資料不會重領 500 元。需要網路才能遊玩；舊版未登入的本機分數不轉入帳號。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
       <p class="rules-footnote">所有分數僅供遊戲娛樂，沒有金錢價值。</p>
+    </div>
+  </dialog>
+  <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">
+    <div class="dialog-heading"><div><span class="eyebrow">TOP 100</span><h2 id="leaderboard-title">小瑪莉排行榜</h2></div><button id="leaderboard-close" type="button" aria-label="關閉排行榜">✕</button></div>
+    <div class="dialog-body leaderboard-content">
+      <p>依目前 Credits 由高到低，最多列出 100 人，0 分也列入。Bonus 收分後才計入排名。</p>
+      <p id="leaderboard-status" role="status">登入 Google 帳號後即可查看排行榜。</p>
+      <table class="leaderboard-table"><thead><tr><th scope="col">名次</th><th scope="col">玩家</th><th id="leaderboard-country" scope="col" hidden>國別</th><th scope="col">Credits</th></tr></thead><tbody id="leaderboard-body"></tbody></table>
     </div>
   </dialog>
 <noscript>請開啟 JavaScript 才能遊玩小瑪莉。</noscript>

@@ -13,6 +13,12 @@
 
 開發者例外：只有已驗證的 Google 帳號 vincenttuan@gmail.com，在 credits 為 0、reservedBet／bonus／bets 全為 0 且沒有 pending 時，登入或完成遊戲操作後自動補至 500。使用獨立 transaction，重試或多分頁競爭不會累加補分；保留原有局數、紀錄及首次發放資料。資料庫規則以 Firebase Auth 簽署的 email、email_verified 及 Google provider 核對，普通帳號不能使用此例外。
 
+## 前 100 名排行榜
+
+頂部「排行榜」顯示目前 Credits 最高的 100 名玩家；不足 100 人列出全部現有玩家，包含 0 分。Bonus 尚未收分時不計入 Credits。同分以帳號鍵固定排序，登入帳號在榜上標示「你」。Google 有提供頭像時顯示；缺少國別時留白，全部缺少時隱藏國別欄，不以語言、姓名或 IP 推測。
+
+登入新版遊戲後，玩家餘額監聽會同步 leaderboard/{uid} 的名稱、頭像、分數；排名同步失敗會顯示可重試訊息，不回滾已儲存的遊戲。排行榜查詢使用 orderByChild('credits') 與 limitToLast(100)，僅 Google 登入者能讀取；玩家只可寫自己的條目，分數必須等於私有存檔的當下 Credits。Email、押注、開獎歷史不公開。國別不提供手動選單，無資料就使用空字串。
+
 每次操作透過 Realtime Database transaction 讀取最新存檔後提交；結果成功儲存後才開始動畫。雲端紀錄使用遞增 revision，避免同帳號不同分頁覆蓋新進度。離線時停用操作，存檔無法讀取時停止遊戲，不會偷偷重設成 500 元。
 
 資料位於 players/{uid}，僅相同 Google UID 可讀寫；禁止列舉他人帳號、匿名讀寫、刪除存檔、重設首次發放資訊及一般帳號直接補回零元餘額。開發者補分僅允許上述條件下由 0 補至 500。抽選仍由瀏覽器執行，並非完整的伺服器防作弊系統，不適用於有獎品的競賽。

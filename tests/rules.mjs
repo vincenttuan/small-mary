@@ -1,9 +1,10 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { ref, set, get, runTransaction, onValue } from 'firebase/database';
+import { ref, set, get, runTransaction, onValue, query, orderByChild, limitToLast } from 'firebase/database';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { openAccount, readAccount, changeAccount, refillDeveloperAccount } from '../js/account-state.js';
 import { placeBet, clearBets, repeatBets, startSpin, settleSpin, guess, collect } from '../js/core.js';
+import { leaderboardEntry, rankLeaderboard } from '../js/leaderboard.js';
 
 const env = await initializeTestEnvironment({ projectId: 'demo-small-mary', database: {
   host: '127.0.0.1', port: 9127, rules: await readFile(new URL('../firebase/database.rules.json', import.meta.url), 'utf8'),
@@ -142,6 +143,33 @@ try {
     const invalid = refillDeveloperAccount(empty, developerUser); invalid.game.round++;
     await assertFails(set(developerRef, invalid));
     await assertFails(set(developerRef, null));
+  });
+  await check('leaderboard publishes only the owner balance and blocks forged entries', async () => {
+    const entry = leaderboardEntry({ displayName: '測試玩家', photoURL: 'https://lh3.googleusercontent.com/a/test' }, 0);
+    const rankRef = ref(owner, 'leaderboard/owner');
+    await assertSucceeds(set(rankRef, entry));
+    await assertFails(set(rankRef, { ...entry, credits: 999999 }));
+    await assertFails(set(ref(other, 'leaderboard/owner'), entry));
+    await assertFails(set(rankRef, { ...entry, email: 'private@example.com' }));
+    await assertFails(set(rankRef, { ...entry, country: 'TW' }));
+    await assertFails(set(rankRef, { ...entry, photoURL: 'https://evil.test/avatar' }));
+    await assertFails(set(rankRef, null));
+  });
+  await check('rankings include zero scores and require authenticated bounded queries', async () => {
+    const small = { owner: leaderboardEntry({ displayName: '零分玩家' }, 0), developer: leaderboardEntry({ displayName: '玩家' }, 500) };
+    await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database(), 'leaderboard'), small));
+    const top = query(ref(owner, 'leaderboard'), orderByChild('credits'), limitToLast(100));
+    const snapshot = await assertSucceeds(get(top));
+    assert.deepEqual(rankLeaderboard(snapshot.val()).map(e => e.credits), [500, 0]);
+    await assertFails(get(ref(owner, 'leaderboard')));
+    await assertFails(get(query(ref(owner, 'leaderboard'), orderByChild('credits'), limitToLast(101))));
+    await assertFails(get(query(ref(guest, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
+    await assertFails(get(query(ref(anon, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
+    await assertFails(get(ref(owner, 'players/developer')));
+    const many = Object.fromEntries(Array.from({ length: 125 }, (_, i) => [`rank${i}`, leaderboardEntry({ displayName: '玩家' }, i)]));
+    await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database(), 'leaderboard'), many));
+    const limited = rankLeaderboard((await get(top)).val());
+    assert.equal(limited.length, 100); assert.equal(limited[0].credits, 124); assert.equal(limited[99].credits, 25);
   });
   console.log(`${count} Firebase rule checks passed`);
 } finally { await env.cleanup(); }
