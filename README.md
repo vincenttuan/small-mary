@@ -44,6 +44,8 @@ Score 收分時，bonus 逐點減 1、credits 同步加 1，每步至少相隔 3
 
 押注聲音依序為 BAR Do、77 Re、星星 Mi、西瓜 Fa、鈴鐺 So、芒果 La、橘子 Si、蘋果 uDo。Big 按鍵用 Ding4，Small 按鍵用 Ding2，Spin 用 Run，Score 循環 uDo。中獎後等待比大小時循環 Bingo2B；按下 Big／Small 後，比大小開獎過程改播最大音量 Run，猜中後恢復 Bingo2B 提醒繼續選擇，猜錯則停止。
 
+比大小使用已解鎖的 Web Audio 完整播放一次 Run，燈號依音軌時鐘互閃，收到音軌 ended 事件才停在結果。實際時長依瀏覽器解碼結果，約 5.85 秒；靜音及減少動態效果設定不縮短開獎時間。音效無法播放時，才使用同時長的無聲計時。
+
 Run.mp3 已放大 12 dB，192 kbps MP3；播放音量 100%。跑燈跟隨音軌 currentTime / duration，收到 ended 才停止。靜音或背景時保持無聲音軌時間；播放失敗才採 5.851429 秒備援時間軸。
 
 支援 Vibration API 的手機按可用按鈕時提供 20 毫秒短震動。電腦快捷鍵：1–8 押注、空白 Spin／Score、Esc 關閉說明。

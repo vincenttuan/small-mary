@@ -103,3 +103,9 @@
 - 等待比大小保留 Bingo2B；點按 Big／Small 即切換 Run，開獎完成猜中恢復 Bingo2B，猜錯停止。Run 使用已加大音量版本並以音量 1 播放。
 - npm test：79 項通過，涵蓋 Run 預載、音樂切換、雲端重繪不重播、猜錯動畫完成才停止、靜音及頁面隱藏。
 - npm run check 與 git diff --check 通過。此次未使用真實帳號進行遊戲。
+
+## 2026-12-15：比大小時間與 Run 同步
+
+- 移除固定 14 次的短動畫，改用 Web Audio 的單次 Run 音軌及共用 playRunTimeline。燈號依音軌進度互閃，音軌 ended 才顯示結果；猜中恢復 Bingo2B。
+- npm test：80 項通過。新增實際音軌介面與時間軸整合測試：模擬音訊時鐘停滯、到達標示長度但未收到 ended、猜中／猜錯、靜音繼續計時、取消尚未完成載入的音檔。
+- npm run check 與 git diff --check 通過。音訊測試使用模擬 AudioContext，未操作真實 Google 玩家帳號。

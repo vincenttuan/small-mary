@@ -2,17 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMusicPlayer, roundMusic } from '../js/music.js';
 import { BOARD, initialState, startSpin, settleSpin, guess } from '../js/core.js';
+import { playRunTimeline, RUN_DURATION_SECONDS } from '../js/run-timing.js';
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function fixture(load = async name => name) {
   const sources = [], reports = [], loads = [];
-  const gain = { gain: {}, connect() {} };
+  const gain = { gain: {}, connect() {}, disconnect() {} };
   let inGesture = false;
   const context = {
-    state: 'suspended', destination: {},
+    state: 'suspended', destination: {}, currentTime: 0,
     resume() { assert.ok(inGesture, 'resume must happen synchronously inside input'); this.state = 'running'; return Promise.resolve(); },
     addEventListener() {},
     createGain: () => gain,
-    decodeAudioData: async name => ({ name }),
+    decodeAudioData: async name => ({ name, duration: RUN_DURATION_SECONDS }),
     createBufferSource() {
       const source = { starts: 0, stops: 0, connect() {}, disconnect() {},
         start() { this.starts++; }, stop() { this.stops++; } };
@@ -21,7 +22,7 @@ function fixture(load = async name => name) {
   };
   const player = createMusicPlayer({ createContext: () => context,
     load: name => { loads.push(name); return load(name); }, onStatus: value => reports.push(value) });
-  return { player, sources, reports, loads, gain,
+  return { player, sources, reports, loads, gain, context,
     unlock() { inGesture = true; player.unlock(); inGesture = false; } };
 }
 const musicFor = (state, extra = {}) => roundMusic({ ...state, hidden: false, ...extra });
@@ -51,7 +52,7 @@ for (let index = 0; index < BOARD.length; index++) {
     assert.equal(f.sources.length, 1, 'cloud rerenders do not restart music');
   });
 }
-test('Big/Small uses full-volume Run, resumes Bingo2B after a win and stops after a loss', async () => {
+test('Big/Small waits for the full Run audio ended event, then resumes the correct music', async () => {
   const f = fixture(); f.unlock(); await flush();
   const state = initialState(); state.bets.fill(1);
   startSpin(state, () => 14, 'apple'); settleSpin(state, 'apple', 0);
@@ -60,23 +61,53 @@ test('Big/Small uses full-volume Run, resumes Bingo2B after a win and stops afte
   assert.equal(f.sources[0].buffer.name, 'Bingo2B');
   f.player.setTrack(musicFor(state, { guessing: true })); await flush();
   assert.equal(f.sources[0].stops, 1);
-  assert.equal(f.sources[1].buffer.name, 'Run');
-  assert.equal(f.gain.gain.value, 1);
-  guess(state, 'big', () => 6);
-  f.player.setTrack(musicFor(state, { guessing: true })); await flush();
-  assert.equal(f.sources.length, 2, 'cloud rerender does not restart Run');
-  f.player.setTrack(musicFor(state)); await flush();
-  assert.equal(f.sources[1].stops, 1);
-  assert.equal(f.sources[2].buffer.name, 'Bingo2B');
-  assert.equal(f.gain.gain.value, .45);
-  guess(state, 'small', () => 9);
-  f.player.setTrack(musicFor(state, { guessing: true })); await flush();
-  assert.equal(f.sources[2].stops, 1);
-  assert.equal(f.sources[3].buffer.name, 'Run');
-  assert.equal(f.sources[3].stops, 0, 'loss animation still plays Run');
-  f.player.setTrack(musicFor(state)); await flush();
-  assert.equal(f.sources[3].stops, 1);
-  assert.equal(f.reports.at(-1).status, 'stopped');
+  for (const choice of ['big', 'small']) {
+    guess(state, choice, () => 6);
+    f.player.setTrack(musicFor(state, { guessing: true })); await flush();
+    const run = f.player.createRunSound();
+    const progress = []; let frame, time = 0, finished = false;
+    const done = playRunTimeline(run, p => progress.push(p), {
+      now: () => time, requestFrame: fn => { frame = fn; return 1; }, cancelFrame: () => {},
+    }).then(result => { finished = true; return result; });
+    await flush();
+    const source = f.sources.at(-1), startedAt = f.context.currentTime;
+    assert.equal(source.buffer.name, 'Run'); assert.equal(source.loop, false);
+    assert.equal(f.gain.gain.value, 1);
+    f.context.currentTime = startedAt + 2; time = 2000; frame();
+    assert.ok(Math.abs(progress.at(-1) - 2 / RUN_DURATION_SECONDS) < .000001);
+    time = 6000; frame();
+    assert.equal(finished, false, 'wall time cannot finish before the audio');
+    f.context.currentTime = startedAt + RUN_DURATION_SECONDS; frame(); await flush();
+    assert.equal(finished, false, 'nominal duration still waits for onended');
+    f.player.setTrack(musicFor(state, { guessing: true })); await flush();
+    assert.equal(f.sources.at(-1), source, 'cloud rerender does not restart Run');
+    source.onended();
+    assert.equal((await done).mode, 'audio'); assert.equal(progress.at(-1), 1);
+    assert.equal(source.stops, 1);
+    f.player.setTrack(musicFor(state)); await flush();
+    if (choice === 'big') {
+      assert.equal(f.sources.at(-1).buffer.name, 'Bingo2B');
+      assert.equal(f.gain.gain.value, .45);
+    } else assert.equal(f.reports.at(-1).status, 'stopped');
+  }
+});
+
+test('muted guess Run keeps its audio clock and stops a pending download safely', async () => {
+  const f = fixture(); f.unlock(); await flush();
+  const run = f.player.createRunSound(); run.muted = true;
+  await run.play();
+  assert.equal(f.gain.gain.value, 0);
+  f.context.currentTime = 3;
+  assert.equal(run.currentTime, 3); assert.equal(run.ended, false);
+  run.muted = false; assert.equal(f.gain.gain.value, 1);
+  run.pause(); assert.equal(f.sources[0].stops, 1);
+  let resolve;
+  const slow = fixture(name => name === 'Run' ? new Promise(r => { resolve = r; }) : name);
+  slow.unlock(); await flush();
+  const pendingRun = slow.player.createRunSound();
+  const playback = pendingRun.play(); pendingRun.pause();
+  resolve('Run'); await playback;
+  assert.equal(slow.sources.length, 0);
 });
 test('Score switches to looping uDo until collection finishes', async () => {
   const f = fixture(); f.unlock(); await flush();

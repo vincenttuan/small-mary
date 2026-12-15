@@ -1,7 +1,8 @@
 export function roundMusic({ sound, hidden, bonus, pending, guessing = false, collecting = false }) {
   if (!sound || hidden) return null;
   if (collecting) return 'uDo';
-  if (guessing) return 'Run';
+  // The guess timeline owns its one-shot Run soundtrack.
+  if (guessing) return null;
   return bonus > 0 && !pending ? 'Bingo2B' : null;
 }
 
@@ -63,6 +64,51 @@ export function createMusicPlayer({
     finally { if (starting === ticket) starting = null; }
   }
   return {
+    createRunSound() {
+      const events = new EventTarget();
+      let runSource = null, runGain = null, decoded = null;
+      let startedAt = 0, position = 0, ended = false, muted = false, ticket = 0;
+      return {
+        get duration() { return decoded?.duration ?? NaN; },
+        get currentTime() {
+          return runSource ? Math.min(decoded.duration, Math.max(0, context.currentTime - startedAt)) : position;
+        },
+        set currentTime(value) { position = value; },
+        get ended() { return ended; },
+        get muted() { return muted; },
+        set muted(value) { muted = value; if (runGain) runGain.gain.value = muted ? 0 : 1; },
+        addEventListener: (...args) => events.addEventListener(...args),
+        removeEventListener: (...args) => events.removeEventListener(...args),
+        async play() {
+          const request = ++ticket;
+          ended = false;
+          if (!context || context.state !== 'running') throw new Error('Audio context is not running');
+          decoded = await buffer('Run');
+          if (request !== ticket) return;
+          if (context.state !== 'running') throw new Error('Audio context is suspended');
+          runGain = context.createGain();
+          runGain.gain.value = muted ? 0 : 1; runGain.connect(context.destination);
+          const next = context.createBufferSource();
+          next.buffer = decoded; next.loop = false; next.connect(runGain);
+          next.onended = () => {
+            if (runSource !== next) return;
+            ended = true; position = decoded.duration;
+            events.dispatchEvent(new Event('ended'));
+          };
+          startedAt = context.currentTime; runSource = next; next.start();
+        },
+        pause() {
+          ++ticket;
+          if (runSource) {
+            position = this.currentTime;
+            runSource.onended = null;
+            try { runSource.stop(); } catch { /* Already ended. */ }
+            runSource.disconnect(); runSource = null;
+          }
+          runGain?.disconnect(); runGain = null;
+        },
+      };
+    },
     unlock() {
       try {
         if (!context) {

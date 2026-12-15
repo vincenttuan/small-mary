@@ -3,7 +3,7 @@ import { SYMBOLS, BOARD, initialState, totalBet, totalStake, placeBet, BET_COST,
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 import { bootAccountUI } from './account-ui.js?v=retro24';
 import { animateCollection } from './collection.js?v=retro20';
-import { createMusicPlayer, roundMusic } from './music.js?v=retro25';
+import { createMusicPlayer, roundMusic } from './music.js?v=retro26';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -28,6 +28,7 @@ const music = createMusicPlayer({ onStatus({ status, track }) {
   const blocked = status === 'blocked' || status === 'error';
   $('music-retry').hidden = !blocked;
 } });
+const guessRun = music.createRunSound();
 
 // Audio activation must happen during a real input event, before any await.
 document.addEventListener('click', event => {
@@ -88,12 +89,14 @@ function playSound(name, loop = false) {
 }
 function stopSounds({ keepRun = false } = {}) {
   music.setTrack(null);
+  if (!keepRun) guessRun.pause();
   for (const [name, sound] of audio) {
     if (keepRun && name === 'Run') continue;
     sound.pause(); sound.currentTime = 0;
   }
 }
 function syncWinReminder() {
+  guessRun.muted = !state.sound || document.hidden;
   music.setTrack(roundMusic({ sound: state.sound, hidden: document.hidden,
     bonus: state.bonus, pending: state.pending, guessing: guessInProgress,
     collecting: !!collectionPreview }));
@@ -242,7 +245,7 @@ $('sound').addEventListener('click', async () => {
     if (accountReady && connected) await change(s => { s.sound = !s.sound; });
     else { state.sound = !state.sound; render(); }
   } catch (error) { message(error.message, 'error'); }
-  if (state.sound) playSound('Click'); else stopSounds({ keepRun: !!state.pending });
+  if (state.sound) playSound('Click'); else stopSounds({ keepRun: !!state.pending || guessInProgress });
 });
 
 async function animateTo(target) {
@@ -337,14 +340,16 @@ async function onGuess(choice) {
       result = await change(s => guess(s, choice));
       center(choice === 'big' ? '你選了 Big 大' : '你選了 Small 小', '比大小開獎中…');
       message('比大小開獎中…');
-      if (!reducedMotion.matches && !document.hidden) {
-        for (let i = 0; i < 14; i++) {
-          showGuessNumber(i % 2 === 0 ? 9 : 0, true);
-          await sleep(120 + i * 10);
-          if (document.hidden) break;
+      await playRunTimeline(guessRun, progress => {
+        if (progress === 1) showGuessNumber(result.number, true);
+        else if (!reducedMotion.matches && !document.hidden) {
+          // Alternate quickly at first, then slow down with the audio clock.
+          const step = Math.floor(32 * (1 - (1 - progress) ** 1.5));
+          showGuessNumber(step % 2 === 0 ? 9 : 0, true);
         }
-      }
+      }, { onFallback: () => message('音效暫時無法播放，比大小將以相同時長完成。') });
     } finally {
+      guessRun.pause();
       guessPreviewBonus = null;
       guessPreviewMultiplier = null;
       guessInProgress = false;
@@ -383,7 +388,8 @@ document.addEventListener('keydown', event => {
 document.addEventListener('visibilitychange', () => {
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
-  if (document.hidden) { collectionController?.abort(); stopSounds({ keepRun: !!state.pending }); }
+  guessRun.muted = !state.sound || document.hidden;
+  if (document.hidden) { collectionController?.abort(); stopSounds({ keepRun: !!state.pending || guessInProgress }); }
   else { render(); if (state.pending && !animating && !actionBusy) animatePending(); }
 });
 window.addEventListener('pagehide', () => { collectionController?.abort(); stopSounds(); suppressStorageAnimation = true; });
