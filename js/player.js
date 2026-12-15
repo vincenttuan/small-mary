@@ -438,7 +438,6 @@ async function onGuess(choice) {
         onWaiting: () => message('音樂播放完畢，正在等待伺服器確認結果…'),
       });
       showGuessNumber(result.number, true);
-      await waitForServer();
     } finally {
       guessRun.pause();
       guessPreviewBonus = null;
@@ -456,6 +455,9 @@ async function onGuess(choice) {
       message(`開出 ${result.number}，猜錯了，本次獎分歸零，押注已清空。請重新押注。`);
       highlight(activeIndex);
     }
+      // Reveal the confirmed result at Run end. The cooldown only gates the
+      // next action; it must not postpone the current award, message or music.
+      await waitForServer();
   }, choice === 'big' ? 'Ding4' : 'Ding2');
 }
 $('guess-small').addEventListener('click', () => onGuess('small'));
