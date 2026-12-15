@@ -97,3 +97,9 @@
 - npm test：79 項通過；逐格驗證大小圖案，全部小圖案涵蓋押 1、2、3、99 次、重新載入、免費再轉及收分。其他圖案押注不退款。
 - npm run check 與 git diff --check 通過。
 - Firebase Realtime Database 模擬器 8 組檢查通過，新增小 BAR 押 2 次結算 10 元及收分測試；未使用真實 Google 帳號或修改玩家存檔。
+
+## 2026-12-15：比大小開獎改播 Run
+
+- 等待比大小保留 Bingo2B；點按 Big／Small 即切換 Run，開獎完成猜中恢復 Bingo2B，猜錯停止。Run 使用已加大音量版本並以音量 1 播放。
+- npm test：79 項通過，涵蓋 Run 預載、音樂切換、雲端重繪不重播、猜錯動畫完成才停止、靜音及頁面隱藏。
+- npm run check 與 git diff --check 通過。此次未使用真實帳號進行遊戲。

@@ -3,7 +3,7 @@ import { SYMBOLS, BOARD, initialState, totalBet, totalStake, placeBet, BET_COST,
 import { playRunTimeline, wheelIndexAt } from './run-timing.js?v=retro11';
 import { bootAccountUI } from './account-ui.js?v=retro24';
 import { animateCollection } from './collection.js?v=retro20';
-import { createMusicPlayer, roundMusic } from './music.js?v=retro23';
+import { createMusicPlayer, roundMusic } from './music.js?v=retro25';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -15,7 +15,7 @@ let account = null, accountReady = false, connected = false;
 let cloudRevision = -1, queuedCloud = null;
 let guessPreviewBonus = null;
 let guessPreviewMultiplier = null;
-let reminderDuringGuess = false;
+let guessInProgress = false;
 let collectionPreview = null;
 let collectionController = null;
 let activeIndex = -1;
@@ -95,7 +95,7 @@ function stopSounds({ keepRun = false } = {}) {
 }
 function syncWinReminder() {
   music.setTrack(roundMusic({ sound: state.sound, hidden: document.hidden,
-    bonus: state.bonus, pending: state.pending, guessing: reminderDuringGuess,
+    bonus: state.bonus, pending: state.pending, guessing: guessInProgress,
     collecting: !!collectionPreview }));
 }
 function stopRun() { audio.get('Run')?.pause(); }
@@ -329,7 +329,8 @@ async function onGuess(choice) {
   await act(async () => {
     guessPreviewBonus = state.bonus;
     guessPreviewMultiplier = guessMultiplier(state);
-    reminderDuringGuess = state.bonus > 0 && !state.pending;
+    guessInProgress = state.bonus > 0 && !state.pending;
+    syncWinReminder();
     $('machine').classList.add('is-guessing');
     let result;
     try {
@@ -346,7 +347,7 @@ async function onGuess(choice) {
     } finally {
       guessPreviewBonus = null;
       guessPreviewMultiplier = null;
-      reminderDuringGuess = false;
+      guessInProgress = false;
       $('machine').classList.remove('is-guessing');
       render();
     }

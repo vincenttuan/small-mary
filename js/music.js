@@ -1,7 +1,8 @@
 export function roundMusic({ sound, hidden, bonus, pending, guessing = false, collecting = false }) {
   if (!sound || hidden) return null;
   if (collecting) return 'uDo';
-  return (bonus > 0 && !pending) || guessing ? 'Bingo2B' : null;
+  if (guessing) return 'Run';
+  return bonus > 0 && !pending ? 'Bingo2B' : null;
 }
 
 // Unlock the context inside the actual click/keyboard event, before network
@@ -9,7 +10,7 @@ export function roundMusic({ sound, hidden, bonus, pending, guessing = false, co
 export function createMusicPlayer({
   createContext = () => new (globalThis.AudioContext || globalThis.webkitAudioContext)(),
   load = async name => {
-    const response = await fetch(`./assets/sounds/${name}.mp3`);
+    const response = await fetch(`./assets/sounds/${name}.mp3${name === 'Run' ? '?v=louder1' : ''}`);
     if (!response.ok) throw new Error(`音樂載入失敗：${name}`);
     return response.arrayBuffer();
   },
@@ -49,6 +50,7 @@ export function createMusicPlayer({
       if (ticket !== generation || name !== wanted) return;
       if (context.state !== 'running') { report('blocked'); return; }
       stop();
+      gain.gain.value = name === 'Run' ? 1 : .45;
       const next = context.createBufferSource();
       next.buffer = decoded; next.loop = true; next.connect(gain);
       next.onended = () => {
@@ -73,7 +75,7 @@ export function createMusicPlayer({
         }
         // Call resume synchronously in the gesture, not after awaiting a fetch.
         const resumed = context.resume();
-        for (const name of ['Bingo2B', 'uDo']) void buffer(name).catch(() => {});
+        for (const name of ['Bingo2B', 'uDo', 'Run']) void buffer(name).catch(() => {});
         Promise.resolve(resumed).then(() => start()).catch(() => { if (wanted) report('blocked'); });
       } catch { if (wanted) report('error'); }
     },
