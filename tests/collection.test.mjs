@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { animateCollection } from '../js/collection.js';
+import { animateCollection, collectionTiming } from '../js/collection.js';
 import { initialState, collect, restoreState } from '../js/core.js';
 
 function frames() {
@@ -17,7 +17,7 @@ function frames() {
   };
 }
 
-test('collection transfers exactly one point per step, including after a delayed frame', async () => {
+test('small collection keeps individual points visible, including after a delayed frame', async () => {
   const clock = frames(), values = [];
   const done = animateCollection({ amount: 3, credits: 960,
     onStep: value => values.push(value), ...clock });
@@ -29,6 +29,31 @@ test('collection transfers exactly one point per step, including after a delayed
     { bonus: 1, credits: 962 }, { bonus: 0, credits: 963 },
   ]);
   assert.equal(clock.size(), 0);
+});
+
+test('award size selects one through five speeds with bounded duration', () => {
+  assert.deepEqual([50, 51, 150, 151, 300, 301, 500, 501, 1000000].map(n => collectionTiming(n).speed), [1,2,2,3,3,4,4,5,5]);
+  for (const n of [5, 50, 150, 300, 500, 1000, 1000000000000]) {
+    assert.ok(collectionTiming(n).duration <= 3200);
+    assert.ok(collectionTiming(n).duration <= n * 32);
+  }
+});
+
+test('large awards finish promptly, preserve every point and end with five one-point steps', async () => {
+  for (const amount of [50, 150, 300, 500, 10000, 1000000000000]) {
+    const clock = frames(), values = [];
+    const done = animateCollection({ amount, credits: 100, onStep: value => values.push(value), ...clock });
+    for (let time = 0; time <= 3300 && clock.size(); time += 16) clock.tick(time);
+    assert.equal(clock.size(), 0, `award ${amount} must finish within 3.3 seconds`);
+    await done;
+    assert.deepEqual(values.at(-1), { bonus: 0, credits: amount + 100 });
+    assert.deepEqual(values.slice(-6).map(value => value.bonus), [5,4,3,2,1,0]);
+    values.forEach((value, i) => {
+      assert.equal(value.bonus + value.credits, amount + 100);
+      assert.ok(Number.isSafeInteger(value.bonus) && Number.isSafeInteger(value.credits));
+      if (i) assert.ok(value.bonus < values[i - 1].bonus);
+    });
+  }
 });
 
 test('interrupted animation preserves the full saved award and cannot collect twice', async () => {

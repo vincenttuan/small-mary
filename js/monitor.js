@@ -1,8 +1,8 @@
-import { firebaseConfig } from './firebase-config.js?v=f2d3bb143e197dd9';
-import { isDeveloper } from './account-state.js?v=f2d3bb143e197dd9';
-import { googleAvatar } from './leaderboard.js?v=f2d3bb143e197dd9';
-import { monitorRows, actionNames, betLabel, resultLabel } from './monitor-model.js?v=f2d3bb143e197dd9';
-import { registerUpdateGuard } from './app-update.js?v=f2d3bb143e197dd9';
+import { firebaseConfig } from './firebase-config.js?v=7cc26739e41cc3df';
+import { isDeveloper } from './account-state.js?v=7cc26739e41cc3df';
+import { googleAvatar } from './leaderboard.js?v=7cc26739e41cc3df';
+import { monitorRows, actionNames, betLabel, resultLabel } from './monitor-model.js?v=7cc26739e41cc3df';
+import { registerUpdateGuard } from './app-update.js?v=7cc26739e41cc3df';
 actionNames['admin-grant']='後台發放';
 
 const $ = id => document.getElementById(id), number = n => Number(n || 0).toLocaleString('zh-TW');
