@@ -506,7 +506,7 @@ $('rules-dialog').addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('#share-panel') || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
   if (event.code === 'Space') { event.preventDefault(); $('spin').click(); }
   if (/^[1-8]$/.test(event.key)) { event.preventDefault(); betCards[Number(event.key) - 1].querySelector('.bet-add').click(); }
 });
