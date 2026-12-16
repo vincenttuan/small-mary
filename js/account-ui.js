@@ -54,6 +54,7 @@ export async function bootAccountUI(callbacks) {
         leaderboard.session(user);
         $('login-panel').hidden = !!user; $('account-bar').hidden = !user;
         $('account-name').textContent = user?.name || '';
+        $('account-name').title = user?.name || '';
         avatar.hidden = true;
         avatar.removeAttribute('src');
         if (/^https:\/\/[a-zA-Z0-9.-]+\.(googleusercontent|ggpht)\.com\//.test(user?.photoURL || '')) {

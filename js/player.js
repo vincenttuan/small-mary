@@ -1,7 +1,7 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=small-half1';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=avatar1';
+import { bootAccountUI } from './account-ui.js?v=account-row1';
 import { createRewardNotice } from './reward-notice.js?v=daily1';
 import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=daily1';
 import { previewSelection, sameBetBalance } from './bet-selection.js?v=fast1';
@@ -252,6 +252,7 @@ function renderDailyCheckIn() {
   $('daily-checkin').disabled = !accountReady || !connected || !dailyEnabled || claimed || actionBusy || animating || unfinished;
   $('daily-checkin').textContent = dailyBusy ? '正在確認打卡…' : claimed ? '✓ 今日已領取' : '🎁 每日打卡 ＋150';
   $('daily-hint').textContent = claimed ? '明天再來！台灣時間 00:00 換日' : unfinished ? '完成本局或清除押注後即可打卡' : '每天領一次，台灣時間 00:00 換日';
+  $('daily-checkin').title = $('daily-hint').textContent;
 }
 function renderHistory(history) {
   if (history === renderedHistory) return;

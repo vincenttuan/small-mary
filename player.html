@@ -17,8 +17,8 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js" crossorigin>
 <link rel="icon" href="./assets/images/Apple.png">
-<link rel="stylesheet" href="./css/player.css?v=avatar1">
-<script type="module" src="./js/player.js?v=avatar1"></script>
+<link rel="stylesheet" href="./css/player.css?v=account-row1">
+<script type="module" src="./js/player.js?v=account-row1"></script>
 <script type="module" src="./js/share.js?v=share1"></script>
 </head>
 <body>
@@ -42,8 +42,12 @@
       <p>若仍留在 LINE，請用選單選擇「在瀏覽器開啟」，或將網址貼到 Chrome／Safari。</p>
     </details>
   </section>
-  <div id="account-bar" class="account-bar" hidden><span class="account-avatar" aria-hidden="true"><svg viewBox="0 0 36 36" focusable="false"><circle cx="18" cy="12" r="6"/><path d="M6 34v-5a12 12 0 0 1 24 0v5Z"/></svg><img id="account-avatar" alt="" referrerpolicy="no-referrer" width="36" height="36" hidden></span><span id="account-name"></span><span id="connection">連線中…</span><button id="logout" type="button">登出</button></div>
-  <section id="daily-panel" class="daily-panel" aria-label="每日打卡" hidden><button id="daily-checkin" type="button" disabled>🎁 每日打卡 ＋150</button><span id="daily-hint">每天領一次，台灣時間 00:00 換日</span></section>
+  <div id="account-bar" class="account-bar" hidden>
+    <span class="account-avatar" aria-hidden="true"><svg viewBox="0 0 36 36" focusable="false"><circle cx="18" cy="12" r="6"/><path d="M6 34v-5a12 12 0 0 1 24 0v5Z"/></svg><img id="account-avatar" alt="" referrerpolicy="no-referrer" width="36" height="36" hidden></span>
+    <div class="account-identity"><span id="account-name"></span><span id="connection">連線中…</span></div>
+    <section id="daily-panel" class="daily-panel" aria-label="每日打卡" hidden><button id="daily-checkin" type="button" aria-describedby="daily-hint" disabled>🎁 每日打卡 ＋150</button><span id="daily-hint" hidden>每天領一次，台灣時間 00:00 換日</span></section>
+    <button id="logout" type="button">登出</button>
+  </div>
   <section id="machine" class="machine" aria-label="復古小瑪莉機台">
     <img class="machine-background" src="./assets/images/Background05.jpg" alt="原版彩虹背景水果機台" draggable="false">
     <div id="board" class="board" aria-label="24 格水果跑燈盤"></div>

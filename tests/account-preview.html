@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>帳號列排版預覽</title><link rel="stylesheet" href="../css/player.css?v=account-row1"></head><body><main class="app-shell"><p style="font-size:12px">介面預覽：合成玩家，不登入、不發點。</p>  <div id="account-bar" class="account-bar">
+    <span class="account-avatar" aria-hidden="true"><svg viewBox="0 0 36 36" focusable="false"><circle cx="18" cy="12" r="6"/><path d="M6 34v-5a12 12 0 0 1 24 0v5Z"/></svg><img id="account-avatar" alt="" referrerpolicy="no-referrer" width="36" height="36" hidden></span>
+    <div class="account-identity"><span id="account-name" title="測試玩家名字很長">測試玩家名字很長</span><span id="connection">雲端已連線</span></div>
+    <section id="daily-panel" class="daily-panel" aria-label="每日打卡"><button id="daily-checkin" type="button" aria-describedby="daily-hint" disabled>✓ 今日已領取</button><span id="daily-hint" hidden>每天領一次，台灣時間 00:00 換日</span></section>
+    <button id="logout" type="button">登出</button>
+  </div>
+<img src="../assets/images/Background05.jpg" alt="機台背景預覽" style="width:100%;display:block"><p><button id="preview-toggle" type="button">切換可領取／已領取</button></p></main><script>
+const button = document.getElementById('daily-checkin');
+document.getElementById('preview-toggle').addEventListener('click', () => {
+  button.disabled = !button.disabled;
+  button.textContent = button.disabled ? '✓ 今日已領取' : '🎁 每日打卡 ＋150';
+});
+</script></body></html>
