@@ -1,7 +1,7 @@
-import { connectAccount } from './account.js?v=ranks1';
-import { createAnnouncement } from './announcement.js?v=daily1';
-import { setupLeaderboard } from './leaderboard-ui.js?v=ranks1';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
+import { connectAccount } from './account.js?v=c5f8b4b2dce92013';
+import { createAnnouncement } from './announcement.js?v=c5f8b4b2dce92013';
+import { setupLeaderboard } from './leaderboard-ui.js?v=c5f8b4b2dce92013';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=c5f8b4b2dce92013';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
@@ -29,10 +29,18 @@ export async function bootAccountUI(callbacks) {
     try { await navigator.clipboard.writeText(externalUrl); $('external-status').textContent = '已複製，請貼到 Chrome 開啟。'; }
     catch { $('external-url').select(); $('external-status').textContent = '請長按或按 Ctrl+C 複製網址。'; }
   });
-  $('logout').addEventListener('click', () => account?.logout().catch(showError));
-  $('login').addEventListener('click', () => {
+  $('logout').addEventListener('click', async () => {
+    if (!account || $('login').dataset.authBusy) return;
+    $('login').dataset.authBusy = 'true';
+    try { await account.logout(); } catch (error) { showError(error); }
+    finally { delete $('login').dataset.authBusy; }
+  });
+  $('login').addEventListener('click', async () => {
+    if (!account || $('login').dataset.authBusy) return;
     $('login-error').textContent = '';
-    account?.login().catch(showError);
+    $('login').dataset.authBusy = 'true';
+    try { await account.login(); } catch (error) { showError(error); }
+    finally { delete $('login').dataset.authBusy; }
   });
   if (isLineBrowser(navigator.userAgent)) {
     $('login').hidden = true; $('browser-help').open = true;

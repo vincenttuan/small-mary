@@ -11,7 +11,7 @@ export function roundMusic({ sound, hidden, bonus, pending, guessing = false, co
 export function createMusicPlayer({
   createContext = () => new (globalThis.AudioContext || globalThis.webkitAudioContext)(),
   load = async name => {
-    const response = await fetch(`./assets/sounds/${name}.mp3${name === 'Run' ? '?v=louder1' : ''}`);
+    const response = await fetch(`./assets/sounds/${name}.mp3?v=c5f8b4b2dce92013`);
     if (!response.ok) throw new Error(`音樂載入失敗：${name}`);
     return response.arrayBuffer();
   },

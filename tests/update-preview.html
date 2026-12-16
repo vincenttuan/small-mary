@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>自動更新隔離驗收</title></head><body>
+<h1>自動更新隔離驗收</h1><p>合成舊版頁面，不登入、不讀取玩家資料、不改分。</p>
+<p id="phase">模擬本局進行中，更新應等待。</p><p id="status" role="status"></p>
+<button id="check">檢查正式版本</button><button id="finish">模擬本局完成，安全更新</button>
+<script type="module">
+import { createUpdateController } from '../js/app-update.js';
+let safe=false;
+const controller=createUpdateController({current:'0000000000000000',href:new URL('../player.html?openExternalBrowser=1',location.href).href,
+  canReload:()=>safe,notice:text=>{document.getElementById('status').textContent=text;},
+  navigate:url=>location.replace(url),storage:sessionStorage,
+  fetchLatest:async()=>{const response=await fetch('../version.json?_check='+Date.now(),{cache:'no-store'});return response.json();}});
+document.getElementById('check').onclick=()=>controller.check();
+document.getElementById('finish').onclick=()=>{safe=true;document.getElementById('phase').textContent='本局完成，允許安全更新。';controller.flush();};
+</script></body></html>

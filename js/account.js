@@ -1,9 +1,9 @@
-import { firebaseConfig } from './firebase-config.js?v=retro21';
-import { readAccount, isDeveloper } from './account-state.js?v=retro27';
-import { rankLeaderboard } from './leaderboard.js?v=ranks1';
-import { needsAccountOpen } from './account-loading.js?v=fast1';
-import { createCooldownGate } from './cooldown-gate.js?v=fast1';
-import { createCommandConfirmation } from './command-confirmation.js?v=gifts1';
+import { firebaseConfig } from './firebase-config.js?v=c5f8b4b2dce92013';
+import { readAccount, isDeveloper } from './account-state.js?v=c5f8b4b2dce92013';
+import { rankLeaderboard } from './leaderboard.js?v=c5f8b4b2dce92013';
+import { needsAccountOpen } from './account-loading.js?v=c5f8b4b2dce92013';
+import { createCooldownGate } from './cooldown-gate.js?v=c5f8b4b2dce92013';
+import { createCommandConfirmation } from './command-confirmation.js?v=c5f8b4b2dce92013';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';

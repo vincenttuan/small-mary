@@ -1,14 +1,15 @@
 {
   "name": "small-mary",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "serve": "node scripts/serve.mjs",
-    "check": "node scripts/check.mjs",
+    "check": "node scripts/check.mjs && node scripts/release.mjs --check",
     "test:rules": "node tests/security-rules.mjs",
-    "build:backend": "node scripts/build-apps-script.mjs"
+    "build:backend": "node scripts/build-apps-script.mjs",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
