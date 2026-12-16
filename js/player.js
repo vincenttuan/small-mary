@@ -1,15 +1,16 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
-  guessMultiplier } from './core.js?v=bd59361a96715332';
-import { playRunTimeline, liveWheel } from './run-timing.js?v=bd59361a96715332';
-import { bootAccountUI } from './account-ui.js?v=bd59361a96715332';
-import { createRewardNotice } from './reward-notice.js?v=bd59361a96715332';
-import { createGiftUI } from './gift-ui.js?v=bd59361a96715332';
-import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=bd59361a96715332';
-import { previewSelection, sameBetBalance } from './bet-selection.js?v=bd59361a96715332';
-import { withImmediateFeedback } from './action-feedback.js?v=bd59361a96715332';
-import { animateCollection } from './collection.js?v=bd59361a96715332';
-import { createMusicPlayer, roundMusic } from './music.js?v=bd59361a96715332';
-import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=bd59361a96715332';
+  guessMultiplier } from './core.js?v=f2d3bb143e197dd9';
+import { playRunTimeline, liveWheel } from './run-timing.js?v=f2d3bb143e197dd9';
+import { bootAccountUI } from './account-ui.js?v=f2d3bb143e197dd9';
+import { createRewardNotice } from './reward-notice.js?v=f2d3bb143e197dd9';
+import { createGiftUI } from './gift-ui.js?v=f2d3bb143e197dd9';
+import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=f2d3bb143e197dd9';
+import { previewSelection, sameBetBalance } from './bet-selection.js?v=f2d3bb143e197dd9';
+import { withImmediateFeedback } from './action-feedback.js?v=f2d3bb143e197dd9';
+import { animateCollection } from './collection.js?v=f2d3bb143e197dd9';
+import { createMusicPlayer, roundMusic } from './music.js?v=f2d3bb143e197dd9';
+import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=f2d3bb143e197dd9';
+import { setupPrediction, bestSelection } from './prediction.js?v=f2d3bb143e197dd9';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -31,6 +32,7 @@ let suppressStorageAnimation = false;
 let selectedBets = null, preferredSound = null;
 let spinInProgress = false, spinPreviewBets = null, spinPreviewHistory = null;
 let renderedHistory = null;
+const predictionUI = setupPrediction({ document, onOpen: () => playSound('Click') });
 let dailyRecord = null, dailyEnabled = false, dailyBusy = false, serverClockOffset = 0;
 let giftUI = null, giftsEnabled = false;
 try { const saved = localStorage.getItem('small-mary:sound'); if (saved !== null) preferredSound = saved === 'true'; } catch {}
@@ -82,7 +84,7 @@ const audio = new Map();
 function getSound(name) {
   let sound = audio.get(name);
   if (!sound) {
-    sound = new Audio(`./assets/sounds/${name}.mp3?v=bd59361a96715332`);
+    sound = new Audio(`./assets/sounds/${name}.mp3?v=f2d3bb143e197dd9`);
     sound.preload = 'auto';
     sound.hidden = true;
     sound.dataset.sound = name;
@@ -184,7 +186,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   }, betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=bd59361a96715332" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=f2d3bb143e197dd9" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });
@@ -220,6 +222,7 @@ function render() {
   });
   $('clear').disabled = locked || !totalBet(view);
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
+  $('best-selection').disabled = locked;
   const canAffordBet = totalBet(view) > 0 && unpaidBet(view) <= view.credits;
   $('spin').disabled = unavailable || !!state.pending || animating || actionBusy || (!state.bonus && !canAffordBet);
   $('spin').classList.toggle('collect', !!state.bonus || !!collectionPreview);
@@ -234,11 +237,12 @@ function render() {
   $('exhausted').hidden = !accountReady || view.credits >= BET_COST || !!state.bonus || !!state.pending || !!totalBet(view) || !!collectionPreview;
   $('round-count').textContent = `${state.round} 局`;
   renderHistory(spinPreviewHistory ?? state.history);
+  predictionUI.update(spinPreviewHistory ?? state.history, accountReady);
   syncWinReminder();
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
   rewardNotice.flush({ ready: accountReady && connected && !actionBusy && !animating && !state.pending &&
-    !document.hidden && !$('rules-dialog').open && !$('leaderboard-dialog').open && !$('gift-dialog').open, currentCredits: state.credits });
+    !document.hidden && !$('rules-dialog').open && !$('leaderboard-dialog').open && !$('gift-dialog').open && !$('prediction-dialog').open, currentCredits: state.credits });
   flushAppUpdate();
 }
 function renderDailyCheckIn() {
@@ -275,12 +279,12 @@ async function act(action, sound = 'Click') {
   catch (error) { message(error.message || '這次操作未完成，請再試一次。', 'error'); }
   finally { actionBusy = false; applyQueuedCloud(); render(); }
 }
-function localSelection(select, sound = 'Click') {
+function localSelection(select, sound = 'Click', success = '') {
   if (actionBusy || animating || !accountReady || !connected || state.pending || state.bonus || $('reward-dialog').open) return;
   try {
     const bets = select(); previewSelection(state, bets);
     selectedBets = [...bets]; playSound(sound); render();
-    message(totalBet(displayState()) ? '押注已選好，按 Spin 確認扣分並開始。未開局的選取可隨時清除。' : '押注已清除。');
+    message(success || (totalBet(displayState()) ? '押注已選好，按 Spin 確認扣分並開始。未開局的選取可隨時清除。' : '押注已清除。'));
   } catch (error) { message(error.message, 'error'); }
 }
 $('clear').addEventListener('click', () => {
@@ -289,6 +293,9 @@ $('clear').addEventListener('click', () => {
   if (state.reservedBet > 0) void act(async () => { message('正在退回先前保留的押分…'); await change('clear'); });
 });
 $('repeat').addEventListener('click', () => localSelection(() => [...state.previousBets]));
+$('best-selection').addEventListener('click', () => localSelection(
+  () => bestSelection(state.history, state.credits + (state.reservedBet ?? 0)), 'Click',
+  '已配置 50 分（10 次押注），取代原選取；每項最多 9 次。僅供參考，按 Spin 確認開局。'));
 $('daily-checkin').addEventListener('click', async () => {
   if ($('daily-checkin').disabled || $('reward-dialog').open) return;
   dailyBusy = true;
@@ -503,7 +510,7 @@ $('rules-dialog').addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('#share-panel') || $('gift-dialog').open || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('#share-panel') || $('prediction-dialog').open || $('gift-dialog').open || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
   if (event.code === 'Space') { event.preventDefault(); $('spin').click(); }
   if (/^[1-8]$/.test(event.key)) { event.preventDefault(); betCards[Number(event.key) - 1].querySelector('.bet-add').click(); }
 });

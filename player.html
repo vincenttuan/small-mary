@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="bd59361a96715332">
+<meta name="app-build" content="f2d3bb143e197dd9">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffff99">
 <meta name="description" content="原版彩虹機台小瑪莉，復古七段數字、跑燈與比大小。手機電腦都能玩。">
@@ -12,22 +12,22 @@
 <meta property="og:url" content="https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1">
 <meta property="og:image" content="https://vincenttuan.github.io/small-mary/assets/images/Background05.jpg">
 <meta property="og:image:alt" content="小瑪莉復古彩虹水果機台">
-<title>小瑪莉 BAR 台｜復古原版 v1.4.2</title>
+<title>小瑪莉 BAR 台｜復古原版 v1.5.0</title>
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js" crossorigin>
-<link rel="icon" href="./assets/images/Apple.png?v=bd59361a96715332">
-<link rel="stylesheet" href="./css/player.css?v=bd59361a96715332">
-<script type="module" src="./js/bootstrap.js?v=bd59361a96715332"></script>
-<script type="module" src="./js/haptics.js?v=bd59361a96715332"></script>
+<link rel="icon" href="./assets/images/Apple.png?v=f2d3bb143e197dd9">
+<link rel="stylesheet" href="./css/player.css?v=f2d3bb143e197dd9">
+<script type="module" src="./js/bootstrap.js?v=f2d3bb143e197dd9"></script>
+<script type="module" src="./js/haptics.js?v=f2d3bb143e197dd9"></script>
 </head>
 <body>
 <main class="app-shell">
   <div id="update-notice" class="notice" role="status" hidden></div>
   <div id="maintenance-notice" class="notice" role="alert">安全升級中：已暫停押注與計分，現有存檔保留。完成修補後恢復遊戲。</div>
   <div id="reopening-notice" class="reopening-notice" hidden><span>★ 遊戲重新開放！既有帳號已補發 200 點，登入即可查看。</span><button id="reopening-close" type="button" aria-label="關閉重新開放公告">✕</button></div>
-  <header class="topbar"><h1>小瑪莉 BAR 台 <span class="title-version">- v1.4.2</span></h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
+  <header class="topbar"><h1>小瑪莉 BAR 台 <span class="title-version">- v1.5.0</span></h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
   <div id="storage-warning" class="notice" role="status" hidden></div>
   <button id="music-retry" class="notice" type="button" hidden>點一下恢復遊戲音樂</button>
   <section id="login-panel" class="account-panel" aria-labelledby="login-title">
@@ -51,7 +51,7 @@
     <button id="logout" type="button">登出</button>
   </div>
   <section id="machine" class="machine" aria-label="復古小瑪莉機台">
-    <img class="machine-background" src="./assets/images/Background05.jpg?v=bd59361a96715332" alt="原版彩虹背景水果機台" draggable="false">
+    <img class="machine-background" src="./assets/images/Background05.jpg?v=f2d3bb143e197dd9" alt="原版彩虹背景水果機台" draggable="false">
     <div id="board" class="board" aria-label="24 格水果跑燈盤"></div>
     <output id="bonus" class="number-display bonus-display" aria-label="本次獎分" aria-live="polite"></output>
     <output id="credits" class="number-display credits-display" aria-label="目前積分" aria-live="polite"></output>
@@ -70,17 +70,17 @@
   <div id="status" class="game-message" role="status" aria-live="polite">請先登入 Google 帳號。</div>
   <p id="exhausted" class="notice" role="status" hidden>餘額不足 5 分。今天尚未打卡時，可按「每日打卡」領取 150 點。</p>
   <section class="utility-panel" aria-label="押分設定">
-    <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong> 分</span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
+    <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong> 分</span><button id="repeat" type="button">重押上局</button><button id="best-selection" type="button" title="固定配置 50 分，取代目前選取；每項最多 9 次，僅供參考">最佳配置</button><button id="clear" type="button">清除</button></div>
   </section>
   <p class="gamble-note">中獎後按 Big／Small 猜大小，猜對倍率加一，最高 ×9；<br>猜錯本次獎分歸零，可一直猜。Score 收分。</p>
-  <details class="history-card"><summary>最近開獎 <span id="round-count">0 局</span></summary><ol id="history"></ol></details>
+  <section class="history-section" aria-label="開獎紀錄與預測"><details class="history-card"><summary>最近開獎 <span id="round-count">0 局</span></summary><ol id="history"></ol></details><button id="prediction-open" type="button" aria-haspopup="dialog">預測</button></section>
   <footer>純娛樂積分 · Google 帳號雲端存檔 · 首次 500 分</footer>
   <section id="share-panel" class="share-panel" aria-labelledby="share-title">
     <p class="share-eyebrow">★ GOOD TIMES, TOGETHER ★</p>
     <h2 id="share-title">邀朋友一起玩</h2>
     <p class="share-intro">朋友在旁邊？掃一下就能玩。<br>不在身邊，也能把復古樂趣傳給他！</p>
     <figure class="share-qr">
-      <img src="./assets/images/share-qr.png?v=bd59361a96715332" width="208" height="208" loading="lazy" alt="掃描 QR Code 開啟小瑪莉遊戲，使用外部瀏覽器網址">
+      <img src="./assets/images/share-qr.png?v=f2d3bb143e197dd9" width="208" height="208" loading="lazy" alt="掃描 QR Code 開啟小瑪莉遊戲，使用外部瀏覽器網址">
       <figcaption>打開手機相機，掃碼一起玩</figcaption>
     </figure>
     <p id="share-description" class="share-description">一起玩復古小瑪莉！🍎 跑馬燈、猜大小，手機電腦都能玩。Google 登入首次 500 點，每日打卡再領 150 點。純娛樂積分，快來挑戰排行榜！</p>
@@ -88,7 +88,7 @@
       <button id="share-native" class="share-primary" type="button">↗ 分享給好友</button>
       <a id="share-line" class="share-line" target="_blank" rel="noopener noreferrer" href="https://social-plugins.line.me/lineit/share?url=https%3A%2F%2Fvincenttuan.github.io%2Fsmall-mary%2Fplayer.html%3FopenExternalBrowser%3D1&amp;text=%E4%B8%80%E8%B5%B7%E7%8E%A9%E5%BE%A9%E5%8F%A4%E5%B0%8F%E7%91%AA%E8%8E%89%EF%BC%81">傳給 LINE 好友</a>
       <button id="share-copy" type="button">複製介紹＋連結</button>
-      <a href="./assets/images/share-qr.png?v=bd59361a96715332" download="小瑪莉-分享QR.png">儲存 QR Code</a>
+      <a href="./assets/images/share-qr.png?v=f2d3bb143e197dd9" download="小瑪莉-分享QR.png">儲存 QR Code</a>
     </div>
     <p class="share-hint">FB、IG 或其他 App：使用分享選單，或複製介紹後貼上。<br>也可以儲存 QR Code，放進貼文或限時動態。</p>
     <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
@@ -101,6 +101,7 @@ https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1</text
     <div class="dialog-heading"><div><span class="eyebrow">A LITTLE GUIDE TO GOOD LUCK</span><h2 id="rules-title">小瑪莉遊戲說明</h2></div><button type="button" id="close-rules" aria-label="關閉玩法">✕</button></div>
     <div class="dialog-body">
       <p>每個 Google 帳號首次從 <strong>500 分</strong>開始。每點圖案一次增加 1 次押注，畫面可用 credits 立即預扣 5 分；每項最多 99 次。按 Spin 確認扣分並開局，未開局的選取可按「清除」取消，重新整理也會取消；「重押上局」可快速選回上局的次數。跑燈與比大小期間保留押注；未中獎、猜錯或收分後全部清空。舊版已預扣的押分不會重複扣除。</p>
+      <h3>預測與最佳配置</h3><p>「最近開獎」旁的「預測」分析你最近最多 12 局的最終圖案，大小圖案合併統計，至少 5 局才列出歷史熱門參考；同次數會並列。「最佳配置」固定選取 50 分（10 次押注），按歷史出現比例分配，資料不足時按盤面圖案格數分配，每項最多 9 次。它會取代目前尚未開局的選取，不重複扣分；重配前可用總分不足 50 分會提示，仍須按 Spin 開局。每次開獎獨立隨機，歷史熱門或久未開出都不保證下次結果，「最佳配置」僅是參考配置。</p>
       <h3>停中圖案，就按倍率領分</h3><div id="rules-payouts" class="rules-payouts"></div>
       <p>每次在 24 格中等機率抽選一格；<strong>大圖案維持原牌價，小圖案以原牌價減半，再無條件進位到 5 的倍數，全部使用整數</strong>。小 BAR 50 分、小 77 20 分、小星星 15 分、小西瓜／小鈴鐺／小芒果 10 分、小橘子／小蘋果 5 分。</p>
       <p><strong>中獎分數＝該圖案押注次數 × 圖案分數</strong>，每押一次仍扣 5 點。例如 BAR 押 2 次花 10 點，中大 BAR 得 200 分、中小 BAR 得 100 分；小芒果押 3 次花 15 點，中獎得 30 分。其他圖案的押注不退，已扣押分不另外退回。停中未押分圖案則沒有獎分。已產生的 Bonus 保留原分數。</p>
@@ -111,6 +112,16 @@ https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1</text
       <h3>把好運分享給朋友</h3><p>在 Credits 下方按「贈送分數」，搜尋玩家名稱或玩家編號，選擇收件者後設定分數，再確認送出。雙方都須曾以 Google 登入遊戲。每次贈送至少 50 分，且須為 50 的倍數；「全部可送」會保留不足 50 分的尾數。請先完成本局、按 Score 收分或清除押注。對方離線也能入帳，下次登入會看到通知；贈送視窗可查看最近 20 筆紀錄。送出後無法自行取消。開發者測試帳號也可贈送，並保留原有歸零補分規則。</p>
       <h3>存檔與操作</h3><p>已確認的餘額、進度及待領獎分儲存在 Google 帳號的雲端紀錄；尚未 Spin 的選取只保留在目前頁面，音效設定儲存在目前瀏覽器。重新登入、換裝置或清除瀏覽器資料不會重領 500 分。需要網路才能遊玩；舊版未登入的本機分數不轉入帳號。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
       <p class="rules-footnote">所有分數僅供遊戲娛樂與紀錄。</p>
+    </div>
+  </dialog>
+  <dialog id="prediction-dialog" class="prediction-dialog" aria-labelledby="prediction-title" aria-describedby="prediction-note">
+    <div class="dialog-heading"><div><span class="eyebrow">RECENT DRAW INSIGHTS</span><h2 id="prediction-title">開獎參考預測</h2></div><button id="prediction-close" type="button" aria-label="關閉預測">✕</button></div>
+    <div class="dialog-body">
+      <p id="prediction-sample"></p>
+      <div class="prediction-pick"><span>參考預測 · 歷史熱門</span><strong id="prediction-result"></strong><p id="prediction-reason"></p></div>
+      <table class="prediction-table"><thead><tr><th scope="col">圖案</th><th scope="col">出現</th><th scope="col">大小分布</th><th scope="col">歷史占比</th></tr></thead><tbody id="prediction-body"></tbody></table>
+      <p class="prediction-note">統計已完成的最終圖案，大小合併計算熱度；包含未押中的圖案，不含再轉一次的中途停格，也不分析 Big／Small。</p>
+      <p id="prediction-note" class="prediction-note"><strong>每次開獎獨立隨機，歷史紀錄無法保證下一次結果。</strong>熱門不代表更容易再開，久未出現也不代表即將開出。此功能僅供娛樂參考。</p>
     </div>
   </dialog>
   <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">
