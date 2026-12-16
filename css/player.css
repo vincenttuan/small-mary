@@ -1,4 +1,5 @@
 @charset "UTF-8";
+.topbar{flex-wrap:wrap;row-gap:6px}.topbar>div{margin-left:auto}.title-version{font-size:.75em;letter-spacing:0;white-space:nowrap}
 .share-panel{margin:22px 0 8px;padding:22px 18px 16px;border:5px double #80600f;border-radius:10px;background:radial-gradient(ellipse at top,#fffde2,#ffe69a);box-shadow:0 4px 0 #b29639;text-align:center;color:#4f3513}
 .share-eyebrow{font-size:10px;letter-spacing:2px;font-weight:900;margin:0;color:#97600e}.share-panel h2{font-size:25px;margin:9px 0;color:#803b10;text-shadow:1px 1px #fff}.share-intro{font-size:13px;line-height:1.7;margin:0 0 16px}
 .share-qr{width:232px;max-width:100%;margin:0 auto 18px;padding:10px;background:#fff;border:2px solid #bd9b43;border-radius:7px;box-shadow:0 3px 0 #b2963940}.share-qr img{display:block;width:208px;max-width:100%;height:auto;margin:auto}.share-qr figcaption{font-size:12px;margin:7px 0 3px;color:#59481d}
