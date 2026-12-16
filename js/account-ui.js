@@ -1,4 +1,4 @@
-import { connectAccount } from './account.js?v=daily1';
+import { connectAccount } from './account.js?v=avatar1';
 import { createAnnouncement } from './announcement.js?v=daily1';
 import { setupLeaderboard } from './leaderboard-ui.js?v=fast4';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
@@ -6,6 +6,8 @@ const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
   let account;
+  const avatar = $('account-avatar');
+  avatar.addEventListener('error', () => { avatar.hidden = true; });
   let noticeStorage;
   try { noticeStorage = localStorage; } catch {}
   const announcement = createAnnouncement({ document, storage: noticeStorage });
@@ -52,6 +54,12 @@ export async function bootAccountUI(callbacks) {
         leaderboard.session(user);
         $('login-panel').hidden = !!user; $('account-bar').hidden = !user;
         $('account-name').textContent = user?.name || '';
+        avatar.hidden = true;
+        avatar.removeAttribute('src');
+        if (/^https:\/\/[a-zA-Z0-9.-]+\.(googleusercontent|ggpht)\.com\//.test(user?.photoURL || '')) {
+          avatar.src = user.photoURL;
+          avatar.hidden = false;
+        }
         $('exhausted').textContent = user?.developer
           ? '開發者測試帳號：餘額為 0 且本局已結算時，自動補至 500 元。'
           : '餘額不足 5 元。今天尚未打卡時，可按「每日打卡」領取 150 點。';

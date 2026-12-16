@@ -81,7 +81,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     try {
       if (!user.emailVerified || !user.providerData.some(provider => provider.providerId === 'google.com')) throw new Error('請使用已驗證的 Google 帳號登入。');
       currentUser = user;
-      onSession({ uid: user.uid, name: user.displayName || '玩家', developer: isDeveloper(user) }, false);
+      onSession({ uid: user.uid, name: user.displayName || '玩家', photoURL: user.photoURL || '', developer: isDeveloper(user) }, false);
       const [statusSnapshot, savedSnapshot] = await Promise.all([
         dbSdk.get(dbSdk.ref(db, 'serviceStatus')),
         dbSdk.get(dbSdk.ref(db, `players/${user.uid}`)),
