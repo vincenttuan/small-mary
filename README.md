@@ -5,7 +5,7 @@
 - 遊戲：https://vincenttuan.github.io/small-mary/player.html
 - 分享至 LINE 直接使用一般遊戲網址即可，不需要手動加參數。
 - Firebase 專案：small-mary-vincenttuan；Google Authentication + 新加坡 Realtime Database。
-- 僅提供娛樂用虛擬積分，不涉及金錢或獎品。
+- 僅提供娛樂用虛擬積分，僅作為遊戲紀錄。
 
 ## 帳號與餘額
 
@@ -19,7 +19,7 @@
 
 安全升級：舊版前端計分已停用。現在採用 Firebase Spark + 免費 Google Apps Script 後端，部署步驟見 [apps-script/DEPLOY.md](apps-script/DEPLOY.md)。未完成後端部署及驗證前，serviceStatus/gameEnabled 維持 false，不能恢復客戶端寫入規則。
 
-必須使用 Google 帳號登入。每個帳號首次建立雲端存檔時獲得 500 元，只發放一次。之後登入、重新整理、換裝置或清除瀏覽器資料都讀取同一 UID 的餘額。用完不補分，不提供小豬倒數或重設按鈕。舊版未登入的本機分數不匯入帳號。
+必須使用 Google 帳號登入。每個帳號首次建立雲端存檔時獲得 500 分，只發放一次。之後登入、重新整理、換裝置或清除瀏覽器資料都讀取同一 UID 的餘額。用完不補分，不提供小豬倒數或重設按鈕。舊版未登入的本機分數不匯入帳號。
 
 既有安全版存檔在重新整理時直接透過 Firebase 已驗證的唯讀權限載入，不額外呼叫 Apps Script。只有新帳號、舊存檔升級與符合條件的開發者補分才執行後端初始化。Spin 的扣款、抽選與得分在同一個後端操作完成；動畫期間隱藏獎分及新歷史，Run 結束就揭曉已確認結果，不再追加結算請求。免費再轉仍由後端決定，保留局號與冷卻檢查。
 

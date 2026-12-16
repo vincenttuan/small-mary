@@ -18,7 +18,7 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js" crossorigin>
 <link rel="icon" href="./assets/images/Apple.png">
 <link rel="stylesheet" href="./css/player.css?v=account-row1">
-<script type="module" src="./js/player.js?v=account-row1"></script>
+<script type="module" src="./js/player.js?v=points-copy1"></script>
 <script type="module" src="./js/share.js?v=share1"></script>
 </head>
 <body>
@@ -30,7 +30,7 @@
   <button id="music-retry" class="notice" type="button" hidden>點一下恢復遊戲音樂</button>
   <section id="login-panel" class="account-panel" aria-labelledby="login-title">
     <h2 id="login-title">登入小瑪莉</h2>
-    <p id="login-intro">每個 Google 帳號首次獲得 500 元。每天打卡可領 150 點，餘額自動保存。</p>
+    <p id="login-intro">每個 Google 帳號首次獲得 500 分。每天打卡可領 150 點，餘額自動保存。</p>
     <p>登入遊玩後，玩家名稱、Google 頭像及 Credits 會列入排行榜，供已登入的玩家查看。</p>
     <button id="login" type="button" disabled>正在準備 Google 登入…</button>
     <p id="login-error" role="alert"></p>
@@ -65,13 +65,13 @@
     <button id="spin" class="arcade-button button-spin" type="button" aria-label="Spin 開始跑燈" disabled></button>
   </section>
   <div id="status" class="game-message" role="status" aria-live="polite">請先登入 Google 帳號。</div>
-  <p id="exhausted" class="notice" role="status" hidden>餘額不足 5 元。今天尚未打卡時，可按「每日打卡」領取 150 點。</p>
+  <p id="exhausted" class="notice" role="status" hidden>餘額不足 5 分。今天尚未打卡時，可按「每日打卡」領取 150 點。</p>
   <section class="utility-panel" aria-label="押分設定">
-    <div class="bet-summary"><span>本局金額 <strong id="total-bet">0</strong> 元</span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
+    <div class="bet-summary"><span>本局押分 <strong id="total-bet">0</strong> 元</span><button id="repeat" type="button">重押上局</button><button id="clear" type="button">清除</button></div>
   </section>
   <p class="gamble-note">中獎後按 Big／Small 猜大小，猜對倍率加一，最高 ×9；<br>猜錯本次獎分歸零，可一直猜。Score 收分。</p>
   <details class="history-card"><summary>最近開獎 <span id="round-count">0 局</span></summary><ol id="history"></ol></details>
-  <footer>純娛樂積分 · Google 帳號雲端存檔 · 首次 500 元</footer>
+  <footer>純娛樂積分 · Google 帳號雲端存檔 · 首次 500 分</footer>
   <section id="share-panel" class="share-panel" aria-labelledby="share-title">
     <p class="share-eyebrow">★ GOOD TIMES, TOGETHER ★</p>
     <h2 id="share-title">邀朋友一起玩</h2>
@@ -97,16 +97,16 @@ https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1</text
   <dialog id="rules-dialog" aria-labelledby="rules-title">
     <div class="dialog-heading"><div><span class="eyebrow">A LITTLE GUIDE TO GOOD LUCK</span><h2 id="rules-title">小瑪莉遊戲說明</h2></div><button type="button" id="close-rules" aria-label="關閉玩法">✕</button></div>
     <div class="dialog-body">
-      <p>每個 Google 帳號首次從 <strong>500 元</strong>開始。每點圖案一次增加 1 次押注，畫面可用 credits 立即預扣 5 元；每項最多 99 次。按 Spin 確認扣款並開局，未開局的選取可按「清除」取消，重新整理也會取消；「重押上局」可快速選回上局的次數。跑燈與比大小期間保留押注；未中獎、猜錯或收分後全部清空。舊版已預扣的押分不會重複扣除。</p>
+      <p>每個 Google 帳號首次從 <strong>500 分</strong>開始。每點圖案一次增加 1 次押注，畫面可用 credits 立即預扣 5 分；每項最多 99 次。按 Spin 確認扣分並開局，未開局的選取可按「清除」取消，重新整理也會取消；「重押上局」可快速選回上局的次數。跑燈與比大小期間保留押注；未中獎、猜錯或收分後全部清空。舊版已預扣的押分不會重複扣除。</p>
       <h3>停中圖案，就按倍率領分</h3><div id="rules-payouts" class="rules-payouts"></div>
       <p>每次在 24 格中等機率抽選一格；<strong>大圖案維持原牌價，小圖案以原牌價減半，再無條件進位到 5 的倍數，全部使用整數</strong>。小 BAR 50 分、小 77 20 分、小星星 15 分、小西瓜／小鈴鐺／小芒果 10 分、小橘子／小蘋果 5 分。</p>
       <p><strong>中獎分數＝該圖案押注次數 × 圖案分數</strong>，每押一次仍扣 5 點。例如 BAR 押 2 次花 10 點，中大 BAR 得 200 分、中小 BAR 得 100 分；小芒果押 3 次花 15 點，中獎得 30 分。其他圖案的押注不退，已扣押分不另外退回。停中未押分圖案則沒有獎分。已產生的 Bonus 保留原分數。</p>
       <p><strong>小蘋果共有 3 格：</strong>上排從左第 3 格、右側西瓜下方，以及下排從左第 5 格，與另外 2 格大蘋果每次均為 5 分。</p>
       <p><strong>再轉一次：</strong>停中 ONCE MORE 保留本局押分免費再轉；連續停中就繼續再轉，直到停中圖案格，再按上表對應的大小圖案分數結算。</p>
       <h3>收分，或挑戰猜大小</h3><p>有獎分時可直接收分；按底部或中央的 Big／Small 比大小。中央只顯示本局獎分倍率 1～9，開獎數字顯示在下方訊息，對應燈號會亮起。可猜 <strong>小（0～4）</strong>、<strong>大（5～9）</strong>。每個數字機率相同，每猜對一次累計倍率加一，由 1 升到 2、3，最高 9；猜對時以當下 bonus 乘上新倍率，猜錯本次待領獎分歸零。不限次數，只要還有獎分就能繼續猜，或隨時按 Score 收分。</p>
-      <h3>首次 500 元，每日打卡 150 點</h3><p>Google 帳號首次建立時獲得 500 元。每天可按「每日打卡」領取 150 點，台灣時間凌晨 00:00 換日，每個帳號每天限領一次，不補領漏掉的日期；新帳號當天也能打卡。請先完成本局或清除押注再打卡。指定開發者測試帳號在餘額為 0、沒有未結算押注或待領獎分時，自動補至 500 元。</p>
-      <h3>存檔與操作</h3><p>已確認的餘額、進度及待領獎分儲存在 Google 帳號的雲端紀錄；尚未 Spin 的選取只保留在目前頁面，音效設定儲存在目前瀏覽器。重新登入、換裝置或清除瀏覽器資料不會重領 500 元。需要網路才能遊玩；舊版未登入的本機分數不轉入帳號。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
-      <p class="rules-footnote">所有分數僅供遊戲娛樂，沒有金錢價值。</p>
+      <h3>首次 500 分，每日打卡 150 點</h3><p>Google 帳號首次建立時獲得 500 分。每天可按「每日打卡」領取 150 點，台灣時間凌晨 00:00 換日，每個帳號每天限領一次，不補領漏掉的日期；新帳號當天也能打卡。請先完成本局或清除押注再打卡。指定開發者測試帳號在餘額為 0、沒有未結算押注或待領獎分時，自動補至 500 分。</p>
+      <h3>存檔與操作</h3><p>已確認的餘額、進度及待領獎分儲存在 Google 帳號的雲端紀錄；尚未 Spin 的選取只保留在目前頁面，音效設定儲存在目前瀏覽器。重新登入、換裝置或清除瀏覽器資料不會重領 500 分。需要網路才能遊玩；舊版未登入的本機分數不轉入帳號。電腦可用 1～8 押分、空白鍵開始或收分、Esc 關閉說明。</p>
+      <p class="rules-footnote">所有分數僅供遊戲娛樂與紀錄。</p>
     </div>
   </dialog>
   <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">

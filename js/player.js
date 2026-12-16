@@ -1,7 +1,7 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=small-half1';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=account-row1';
+import { bootAccountUI } from './account-ui.js?v=points-copy1';
 import { createRewardNotice } from './reward-notice.js?v=daily1';
 import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=daily1';
 import { previewSelection, sameBetBalance } from './bet-selection.js?v=fast1';
@@ -221,7 +221,7 @@ function render() {
     digits(card.querySelector('output'), view.bets[i], 2, `${SYMBOLS[i].name}押注次數 `);
     const add = card.querySelector('.bet-add');
     add.disabled = locked || view.credits < BET_COST || view.bets[i] >= 99;
-    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${view.bets[i]} 次，增加 1 次並扣 ${BET_COST} 元`);
+    add.setAttribute('aria-label', `${SYMBOLS[i].name}，目前押 ${view.bets[i]} 次，增加 1 次並扣 ${BET_COST} 分`);
   });
   $('clear').disabled = locked || !totalBet(view);
   $('repeat').disabled = locked || !state.previousBets.some(Boolean);
@@ -284,7 +284,7 @@ function localSelection(select, sound = 'Click') {
   try {
     const bets = select(); previewSelection(state, bets);
     selectedBets = [...bets]; playSound(sound); render();
-    message(totalBet(displayState()) ? '押注已選好，按 Spin 確認扣款並開始。未開局的選取可隨時清除。' : '押注已清除。');
+    message(totalBet(displayState()) ? '押注已選好，按 Spin 確認扣分並開始。未開局的選取可隨時清除。' : '押注已清除。');
   } catch (error) { message(error.message, 'error'); }
 }
 $('clear').addEventListener('click', () => {
@@ -558,7 +558,7 @@ bootAccountUI({
     collectionController?.abort(); stopSounds();
     state = initialState(); state.credits = 0;
     if (preferredSound !== null) state.sound = preferredSound;
-    message(loading ? '正在讀取雲端餘額…' : '登入後開始遊戲，每個帳號首次 500 元。');
+    message(loading ? '正在讀取雲端餘額…' : '登入後開始遊戲，每個帳號首次 500 分。');
     render();
   },
   onState: receiveCloud,

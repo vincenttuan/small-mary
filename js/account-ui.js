@@ -62,8 +62,8 @@ export async function bootAccountUI(callbacks) {
           avatar.hidden = false;
         }
         $('exhausted').textContent = user?.developer
-          ? '開發者測試帳號：餘額為 0 且本局已結算時，自動補至 500 元。'
-          : '餘額不足 5 元。今天尚未打卡時，可按「每日打卡」領取 150 點。';
+          ? '開發者測試帳號：餘額為 0 且本局已結算時，自動補至 500 分。'
+          : '餘額不足 5 分。今天尚未打卡時，可按「每日打卡」領取 150 點。';
         $('login').disabled = loading || !account;
         $('login').textContent = loading ? '正在讀取帳號…' : '使用 Google 帳號登入';
         callbacks.onSession(user, loading);
