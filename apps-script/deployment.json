@@ -1,6 +1,17 @@
 {
-  "version": 6,
-  "adminSourceCommit": "9ac35bd11713c6c70676c51400ef362c79905485",
+  "version": 7,
+  "adminSourceCommit": "a4eb0eec3468b34468b00c538474b4db7e53c02a",
+  "gifts": {
+    "sourceCommit": "a4eb0eec3468b34468b00c538474b4db7e53c02a",
+    "enabledOn": "2026-12-16T09:22:32+08:00",
+    "unit": 50,
+    "runtimeVerifiedAt": 1797383986854,
+    "httpProbesPassed": 14,
+    "enabled": true,
+    "atomicPaths": 7,
+    "permanentReplayLedger": true,
+    "developerOutgoingDisabled": true
+  },
   "smallSymbolPayouts": {
     "sourceCommit": "9ac35bd11713c6c70676c51400ef362c79905485",
     "points": [50, 20, 15, 10, 10, 10, 5, 5],
