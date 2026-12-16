@@ -1,15 +1,15 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
-  guessMultiplier } from './core.js?v=c72bc2752e0cd61c';
-import { playRunTimeline, liveWheel } from './run-timing.js?v=c72bc2752e0cd61c';
-import { bootAccountUI } from './account-ui.js?v=c72bc2752e0cd61c';
-import { createRewardNotice } from './reward-notice.js?v=c72bc2752e0cd61c';
-import { createGiftUI } from './gift-ui.js?v=c72bc2752e0cd61c';
-import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=c72bc2752e0cd61c';
-import { previewSelection, sameBetBalance } from './bet-selection.js?v=c72bc2752e0cd61c';
-import { withImmediateFeedback } from './action-feedback.js?v=c72bc2752e0cd61c';
-import { animateCollection } from './collection.js?v=c72bc2752e0cd61c';
-import { createMusicPlayer, roundMusic } from './music.js?v=c72bc2752e0cd61c';
-import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=c72bc2752e0cd61c';
+  guessMultiplier } from './core.js?v=bd59361a96715332';
+import { playRunTimeline, liveWheel } from './run-timing.js?v=bd59361a96715332';
+import { bootAccountUI } from './account-ui.js?v=bd59361a96715332';
+import { createRewardNotice } from './reward-notice.js?v=bd59361a96715332';
+import { createGiftUI } from './gift-ui.js?v=bd59361a96715332';
+import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=bd59361a96715332';
+import { previewSelection, sameBetBalance } from './bet-selection.js?v=bd59361a96715332';
+import { withImmediateFeedback } from './action-feedback.js?v=bd59361a96715332';
+import { animateCollection } from './collection.js?v=bd59361a96715332';
+import { createMusicPlayer, roundMusic } from './music.js?v=bd59361a96715332';
+import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=bd59361a96715332';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -65,16 +65,6 @@ document.addEventListener('keydown', event => {
 }, { capture: true });
 $('music-retry').addEventListener('click', () => music.unlock());
 
-// Capture real user clicks before a button handler disables the controls.
-// One touch produces one short pulse, independent of the sound setting.
-document.addEventListener('click', event => {
-  if (!event.isTrusted || document.hidden) return;
-  const control = event.target?.closest?.('button, summary, [role="button"]');
-  if (!control || control.matches(':disabled') || control.getAttribute('aria-disabled') === 'true') return;
-  try { navigator.vibrate?.(20); }
-  catch { /* Unsupported or blocked vibration must never interrupt a game action. */ }
-}, { capture: true });
-
 function storageWarning(text) {
   $('storage-warning').hidden = false;
   $('storage-warning').textContent = text;
@@ -92,7 +82,7 @@ const audio = new Map();
 function getSound(name) {
   let sound = audio.get(name);
   if (!sound) {
-    sound = new Audio(`./assets/sounds/${name}.mp3?v=c72bc2752e0cd61c`);
+    sound = new Audio(`./assets/sounds/${name}.mp3?v=bd59361a96715332`);
     sound.preload = 'auto';
     sound.hidden = true;
     sound.dataset.sound = name;
@@ -194,7 +184,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   }, betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=c72bc2752e0cd61c" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=bd59361a96715332" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });

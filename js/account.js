@@ -1,10 +1,10 @@
-import { firebaseConfig } from './firebase-config.js?v=c72bc2752e0cd61c';
-import { readAccount, isDeveloper } from './account-state.js?v=c72bc2752e0cd61c';
-import { rankLeaderboard } from './leaderboard.js?v=c72bc2752e0cd61c';
-import { needsAccountOpen } from './account-loading.js?v=c72bc2752e0cd61c';
-import { createCooldownGate } from './cooldown-gate.js?v=c72bc2752e0cd61c';
-import { createCommandConfirmation } from './command-confirmation.js?v=c72bc2752e0cd61c';
-import { createPresence } from './presence.js?v=c72bc2752e0cd61c';
+import { firebaseConfig } from './firebase-config.js?v=bd59361a96715332';
+import { readAccount, isDeveloper } from './account-state.js?v=bd59361a96715332';
+import { rankLeaderboard } from './leaderboard.js?v=bd59361a96715332';
+import { needsAccountOpen } from './account-loading.js?v=bd59361a96715332';
+import { createCooldownGate } from './cooldown-gate.js?v=bd59361a96715332';
+import { createCommandConfirmation } from './command-confirmation.js?v=bd59361a96715332';
+import { createPresence } from './presence.js?v=bd59361a96715332';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
