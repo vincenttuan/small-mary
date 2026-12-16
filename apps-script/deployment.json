@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 10,
   "adminSourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
   "gifts": {
     "sourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
@@ -49,5 +49,19 @@
   "deployedOn": "2026-12-16",
   "scriptId": "1qnvGWPn1qwWCBZAkq3age-VRSWWhBP3k1KZJBPz35t0Dl_bm7OGATa-U",
   "deploymentId": "AKfycbzaDRoyYMY_QJFUdRIEADV1AAKuHKma5bvLy2Nqo2ukWiPennHsXJR92GY-nOgFSO0G",
-  "url": "https://script.google.com/macros/s/AKfycbzaDRoyYMY_QJFUdRIEADV1AAKuHKma5bvLy2Nqo2ukWiPennHsXJR92GY-nOgFSO0G/exec"
+  "url": "https://script.google.com/macros/s/AKfycbzaDRoyYMY_QJFUdRIEADV1AAKuHKma5bvLy2Nqo2ukWiPennHsXJR92GY-nOgFSO0G/exec",
+  "monitor": {
+    "version": "1.4.0",
+    "backendVersion": 10,
+    "runtimeVerifiedAt": 1797394457627,
+    "httpProbesPassed": 16,
+    "unitTestsPassed": 198,
+    "rulesEmulatorPassed": true,
+    "initializedAccounts": 23,
+    "initializedAtTaipei": "2026-12-16T12:18:13+08:00",
+    "maxGrantPerPlayer": 1000,
+    "grantUnit": 50,
+    "maxBatchRecipients": 500,
+    "backendSourceSha256": "11e0e732de21aea2f53597615b6c59b218e1a9c7e3aaed81ade1c6be248698ad"
+  }
 }

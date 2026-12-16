@@ -1,5 +1,5 @@
 import { readAccount } from '../js/account-state.js';
-import { GameError, validateCommand } from './engine.js';
+import { GameError, validateCommand, assertAccountActive } from './engine.js';
 
 const giftFail = (code, message) => { throw new GameError(code, message); };
 export function publicPlayer(uid, profile = {}) {
@@ -24,6 +24,8 @@ function withGiftReceipt(record, receipt) {
 // accounts, both rankings, both audits and the permanent ledger in ONE PATCH.
 export function planGift(sender, receiver, command, user, recipientProfile, ledger, now) {
   validateCommand(command);
+  assertAccountActive(sender);
+  assertAccountActive(receiver);
   if (command.action !== 'gift') giftFail('invalid-argument', '贈送操作錯誤。');
   const fingerprint = JSON.stringify([command.action, command.args, command.revision]);
   if (ledger) {

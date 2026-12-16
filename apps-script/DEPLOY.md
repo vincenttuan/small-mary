@@ -30,7 +30,7 @@ Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps
 
 ## 免費額度與權限
 
-擁有者的 OAuth token 只在 Apps Script 伺服器內使用，不會傳給玩家。抽選秘密位於 Script Properties，不進入 GitHub。Firebase 客戶端寫入一律禁止，包含開發者帳號；開發者補分也只由後端判斷。
+擁有者的 OAuth token 只在 Apps Script 伺服器內使用，不會傳給玩家。抽選秘密位於 Script Properties，不進入 GitHub。Firebase 客戶端不能寫入分數、交易或管理資料，包含開發者帳號；只允許符合型別／長度／時間限制的本人連線與押注預覽。開發者補分及後台發放也只由後端執行。
 
 後端每日最多接受 3500 次操作（不是 3500 局），留出 URL Fetch 免費額度餘裕；達上限就停止計分並保留存檔，不切換至前端計分，也不自動開通付費。外部登入驗證、拒絕的請求與其他 Apps Script 專案也可能使用同一帳號配額；無法承諾抵抗大量阻斷服務攻擊。Google 配額變更時需重新評估。
 

@@ -1,9 +1,10 @@
-import { firebaseConfig } from './firebase-config.js?v=c5f8b4b2dce92013';
-import { readAccount, isDeveloper } from './account-state.js?v=c5f8b4b2dce92013';
-import { rankLeaderboard } from './leaderboard.js?v=c5f8b4b2dce92013';
-import { needsAccountOpen } from './account-loading.js?v=c5f8b4b2dce92013';
-import { createCooldownGate } from './cooldown-gate.js?v=c5f8b4b2dce92013';
-import { createCommandConfirmation } from './command-confirmation.js?v=c5f8b4b2dce92013';
+import { firebaseConfig } from './firebase-config.js?v=190fd742022dc128';
+import { readAccount, isDeveloper } from './account-state.js?v=190fd742022dc128';
+import { rankLeaderboard } from './leaderboard.js?v=190fd742022dc128';
+import { needsAccountOpen } from './account-loading.js?v=190fd742022dc128';
+import { createCooldownGate } from './cooldown-gate.js?v=190fd742022dc128';
+import { createCommandConfirmation } from './command-confirmation.js?v=190fd742022dc128';
+import { createPresence } from './presence.js?v=190fd742022dc128';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -15,6 +16,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   let currentUser = null, generation = 0, revision = -1, pendingRequest = null;
   let stopWatching, stopLeaderboard, connected = false, enabled = false, endpoint = '';
   let serviceStatus = null;
+  let moderation = null, presence = null;
   const cooldown = createCooldownGate();
   const confirmation = createCommandConfirmation();
   let leaderboardRequested = false;
@@ -33,11 +35,11 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   });
   function updateService(status) {
     serviceStatus = status;
-    enabled = status?.gameEnabled === true || (status?.developerTesting === true && isDeveloper(currentUser));
+    enabled = !moderation?.suspended && (status?.gameEnabled === true || (status?.developerTesting === true && isDeveloper(currentUser)));
     endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
     const notice = document.getElementById('maintenance-notice');
-    notice.hidden = status?.gameEnabled === true;
-    if (!notice.hidden) notice.textContent = enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。' : status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
+    notice.hidden = status?.gameEnabled === true && !moderation?.suspended;
+    if (!notice.hidden) notice.textContent = moderation?.suspended ? '帳號已暫停：' + moderation.reason : enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。' : status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
     onConnection(connected && enabled);
     onService(status);
   }
@@ -73,6 +75,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   }
   authSdk.onAuthStateChanged(auth, async user => {
     const session = ++generation;
+    presence?.close(); presence = null; moderation = null;
     stopWatching?.(); stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
     cooldown.reset(); confirmation.reset();
     updateService(serviceStatus);
@@ -88,10 +91,11 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       ]);
       const status = statusSnapshot.val(), saved = savedSnapshot.val();
       if (session !== generation) return;
+      moderation = saved?.moderation || null;
       updateService(status);
-      if (!enabled) throw new Error(status?.message || '安全升級中，存檔已保留。');
+      if (!enabled && !moderation?.suspended) throw new Error(status?.message || '安全升級中，存檔已保留。');
       cooldown.observe(saved);
-      const opened = needsAccountOpen(saved, user)
+      const opened = !moderation?.suspended && needsAccountOpen(saved, user)
         ? await execute({ action: 'open', args: {}, requestId: crypto.randomUUID() })
         : { state: readAccount(saved), revision: saved.revision };
       if (session !== generation) return;
@@ -104,6 +108,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         if (session !== generation) return;
         try {
           const record = snapshot.val(); revision = Math.max(revision, record.revision);
+          moderation = record.moderation || null; updateService(serviceStatus);
           cooldown.observe(record);
           confirmation.observe(record);
           onRewards(record.rewards);
@@ -113,9 +118,11 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         } catch (error) { onError(error); }
       }, error => { if (session === generation) onError(error); });
       watchLeaderboard(leaderboardRequested);
+      if (status?.monitorEnabled) presence = createPresence(dbSdk, db, user.uid);
     } catch (error) { if (session === generation) onError(error); }
   });
   return {
+    previewBets(bets) { presence?.preview(bets); },
     watchLeaderboard,
     login() {
       const provider = new authSdk.GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' });

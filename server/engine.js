@@ -6,6 +6,9 @@ export const RUN_MS = 5852;
 export class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
+export function assertAccountActive(record) {
+  if (record?.moderation?.suspended === true) throw new GameError('permission-denied', '帳號已暫停：' + (record.moderation.reason || '請聯絡管理員。'));
+}
 const fail = (code, message) => { throw new GameError(code, message); };
 const specs = { open: [], checkIn: [], gift: ['recipientUid', 'amount'], findPlayers: ['query', 'offset'], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 export function identityFromAuth(auth) {
@@ -34,6 +37,7 @@ export function validateCommand(command) {
 }
 export function applyCommand(current, command, user, { now = Date.now(), draw, roundId } = {}) {
   validateCommand(command);
+  assertAccountActive(current);
   if (['gift', 'findPlayers'].includes(command.action)) fail('invalid-argument', '此操作必須由專用後端處理。');
   const { action, args, requestId } = command;
   const fingerprint = JSON.stringify([action, args, command.revision ?? null]);
@@ -52,6 +56,7 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
   const game = readAccount(original);
   if (!oldEngine && game.pending) fail('failed-precondition', '升級前的未結算局需要管理員確認，存檔已保留。');
   const before = { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet };
+  const submittedBets = [...(args.bets || game.bets)];
   let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
   let checkIn = original.dailyCheckIn;
   const rng = max => {
@@ -122,7 +127,7 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
   const revision = current === null ? 0 : original.revision + 1;
   const receipts = Object.fromEntries(Object.entries(oldEngine?.receipts || {}).sort((a, b) => a[1].revision - b[1].revision).slice(-31));
   receipts[requestId] = { fingerprint, result, revision, giftRevision: oldEngine?.giftRevision || 0 };
-  const event = { requestId, action, at: now, revision, before,
+  const event = { requestId, action, at: now, revision, before, bets: submittedBets,
     after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
   const engine = { version: 2, giftRevision: oldEngine?.giftRevision || 0, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };

@@ -2,6 +2,58 @@
   "rules": {
     ".read": false,
     ".write": false,
+  "monitorPlayers": {
+    ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'"
+  },
+  "monitorAlerts": {
+    ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'"
+  },
+  "adminAudit": {
+    "$request": {
+      ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'"
+    }
+  },
+  "presence": {
+    ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'",
+    "$uid": {
+      ".read": "auth != null && auth.uid == $uid && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'",
+      "$slot": {
+        ".write": "auth != null && auth.uid == $uid && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com' && $slot.matches(/^[0-7]$/)",
+        ".validate": "newData.hasChildren(['session','bets','visibility','at'])",
+        "session": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,80}$/)"
+        },
+        "bets": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,2}(,[0-9]{1,2}){7}$/)"
+        },
+        "visibility": {
+          ".validate": "newData.val() == 'visible' || newData.val() == 'hidden'"
+        },
+        "at": {
+          ".validate": "newData.isNumber() && newData.val() >= now - 3000 && newData.val() <= now + 1000 && (!data.exists() || newData.val() >= data.val() + 1000)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  },
+  "auditEvents": {
+    "$uid": {
+      ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'at' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 50",
+      ".indexOn": [
+        "at"
+      ]
+    }
+  },
+  "monitorTransfers": {
+    "$uid": {
+      ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'at' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 50",
+      ".indexOn": [
+        "at"
+      ]
+    }
+  },
     "serviceStatus": { ".read": true, ".write": false },
     "leaderboard": {
       ".read": "auth != null && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'credits' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 100",

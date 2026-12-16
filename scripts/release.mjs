@@ -2,7 +2,7 @@ import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 const root = new URL('../', import.meta.url), checking = process.argv.includes('--check');
 const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
-const files = ['index.html','player.html'];
+const files = ['index.html','player.html','monitor.html'];
 for (const directory of ['js','css']) for (const file of (await readdir(new URL(directory+'/',root))).sort()) {
   if (/\.(js|css)$/.test(file)) files.push(directory+'/'+file);
 }

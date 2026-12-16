@@ -20,7 +20,7 @@ function fixture(email = 'tester@example.com') {
       put: (key, value) => cached.set(key, value), getAll: keys => Object.fromEntries(keys.filter(k => cached.has(k)).map(k => [k, cached.get(k)])),
       putAll: values => { for (const [key, value] of Object.entries(values)) cached.set(key, value); } }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) || null, setProperty: (key, value) => properties.set(key, value) }) },
-    LockService: { getScriptLock: () => ({ tryLock() { if (held) return false; held = true; return true; }, hasLock: () => held, releaseLock: () => { held = false; } }) },
+    LockService: { getScriptLock: () => ({ waitLock() { if(held)throw Error('locked');held=true; }, tryLock() { if (held) return false; held = true; return true; }, hasLock: () => held, releaseLock: () => { held = false; } }) },
     Utilities: { getUuid: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0'),
       computeHmacSha256Signature: (input, secret) => [...createHmac('sha256', secret).update(input).digest()],
       formatDate: () => '2026-12-15', base64DecodeWebSafe: value => Buffer.from(value, 'base64url'), newBlob: value => ({ getDataAsString: () => value.toString() }) },
@@ -39,11 +39,14 @@ function fixture(email = 'tester@example.com') {
       if (options.method === 'put' && path.join('/') === 'serviceStatus') {
         store.serviceStatus = JSON.parse(options.payload); return response(200, store.serviceStatus);
       }
+      if (options.method === 'put' && path[0] === 'monitorAlerts') { store.monitorAlerts ||= {}; store.monitorAlerts[path[1]]=JSON.parse(options.payload);return response(200,{}); }
       assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
       const updates = JSON.parse(options.payload);
       const campaign = updates['rewardCampaigns/reopening-20261216'];
       const gift = Object.keys(updates).some(key => key.startsWith('giftTransfers/') || key.endsWith('/giftLedger'));
-      assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : gift ? 7 : 3, 'wallet, ranking, audit and ledger share one PATCH');
+      const admin = Object.keys(updates).some(k=>k.startsWith('adminAudit/'));
+      const boot = Object.hasOwn(updates,'serviceStatus/monitorEnabled');
+      if (!admin && !boot) assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : gift ? (Object.keys(updates).some(k=>k.startsWith('giftTransfers/')) ? 11 : 7) : Object.keys(updates).some(k=>k.startsWith('players/')) ? 4 : 3, 'wallet, ranking, audit, monitoring and ledger share one PATCH');
       for (const [key, value] of Object.entries(updates)) {
         const parts = key.split('/'); let parent = store;
         for (const part of parts.slice(0, -1)) parent = parent[part] ||= {};
@@ -59,6 +62,44 @@ function fixture(email = 'tester@example.com') {
     post(command, idToken = token) { return JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ command, idToken }) } }).body); } };
 }
 const command = (action, revision, args = {}, id = action) => ({ action, args, revision, requestId: `${id}_request_000000000001` });
+
+test('HTTP admin batch is developer-only, atomic, replay-safe and separated in the ledger', () => {
+  const denied=fixture();denied.post(command('open'));
+  const grant={action:'adminGrant',requestId:'admin_grant_request_00001',args:{recipientUids:['tester','other'],amount:1000,reason:'測試發放'}};
+  assert.equal(denied.post(grant).error.code,'permission-denied');assert.equal(denied.store.players.tester.game.credits,500);
+  const f=fixture('vincenttuan@gmail.com');f.post(command('open'));f.store.players.other=structuredClone(f.store.players.tester);f.store.players.other.monitorMeta.developer=false;
+  f.loseReply();assert.equal(f.post(grant).ok,false);assert.equal(f.store.players.other.game.credits,1500);
+  assert.equal(f.post(grant).ok,true);assert.equal(f.store.players.other.game.credits,1500);
+  assert.equal(f.store.monitorPlayers.other.sources.adminGranted,1000);assert.equal(f.store.monitorPlayers.other.sources.gameNet,0);
+  assert.equal(f.store.auditEvents.other[grant.requestId].action,'admin-grant');assert.equal(f.store.adminAudit[grant.requestId].total,2000);
+  assert.equal(f.post({...grant,args:{...grant.args,amount:500}}).error.code,'already-exists');
+});
+test('HTTP suspend and resume work in maintenance and cannot be bypassed by old game commands',()=>{
+  const f=fixture('vincenttuan@gmail.com');f.post(command('open'));f.store.players.other=structuredClone(f.store.players.tester);f.store.players.other.monitorMeta.developer=false;
+  f.store.serviceStatus.gameEnabled=false;
+  const cmd={action:'moderate',requestId:'moderate_request_00001',args:{targetUid:'other',suspended:true,expectedVersion:0,reason:'人工查核'}};
+  assert.equal(f.post(cmd).ok,true);assert.equal(f.post(cmd).ok,true);assert.equal(f.store.players.other.revision,1);
+  assert.equal(f.store.players.other.game.credits,500);assert.equal(f.store.monitorPlayers.other.moderation.suspended,true);
+  assert.equal(f.post({...cmd,requestId:'moderate_request_00002',args:{...cmd.args,suspended:false,expectedVersion:1}}).ok,true);
+  const ordinary=fixture();ordinary.post(command('open'));ordinary.store.players.tester.moderation={suspended:true,reason:'查核'};
+  ordinary.advance(200);assert.equal(ordinary.post(command('bet',0,{index:0})).error.code,'permission-denied');assert.equal(ordinary.store.players.tester.game.credits,500);
+});
+test('monitor initialization reconstructs historical sources without issuing points and is idempotent',()=>{
+  const f=fixture();f.post(command('open'));f.advance(200);f.post(command('bet',0,{index:0}));
+  const before=f.store.players.tester.game.credits;f.context.initializeMonitor();f.context.initializeMonitor();
+  assert.equal(f.store.players.tester.game.credits,before);assert.equal(f.store.monitorPlayers.tester.sources.spent,5);
+  assert.equal(f.store.monitorPlayers.tester.sources.unexplained,0);assert.equal(f.store.serviceStatus.monitorEnabled,true);
+});
+test('monitor initialization includes legacy users and excludes already embedded campaigns',()=>{
+  const f=fixture();f.post(command('open'));
+  f.store.players.old=structuredClone(f.store.players.tester);delete f.store.players.old.engine;delete f.store.players.old.monitorMeta;
+  f.store.players.old.game.credits=700;f.store.players.old.rewards={campaign:{amount:200,at:500}};
+  f.store.auditEvents.old={campaign:{action:'admin-reopening-grant',at:500,revision:1,before:{credits:500},after:{credits:700}}};
+  f.context.initializeMonitor();f.context.initializeMonitor();
+  assert.equal(Object.keys(f.store.monitorPlayers).length,2);assert.equal(f.store.monitorPlayers.old.sources.baseline,500);
+  assert.equal(f.store.monitorPlayers.old.sources.campaigns,200);assert.equal(f.store.monitorPlayers.old.sources.unexplained,0);
+  assert.equal(f.store.players.old.engine,undefined);assert.equal(f.store.players.old.game.credits,700);
+});
 test('generated Apps Script performs atomic account, leaderboard and audit updates', () => {
   const f = fixture();
   assert.equal(f.post(command('open')).ok, true);

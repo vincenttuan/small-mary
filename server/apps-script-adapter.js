@@ -75,16 +75,54 @@ function giftSearchDirectory() {
   return profiles;
 }
 function doPost(event) {
-  let lock;
+  let lock, verifiedUser, observedAction;
   try {
     const body = event?.postData?.contents || '';
-    if (body.length > 16000) throw new GameError('invalid-argument', '請求過大。');
+    if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
-    const command = validateCommand(payload.command);
     const user = verifyPlayer(payload.idToken);
+    verifiedUser = user;
+    const admin = ['moderate','adminGrant'].includes(payload.command?.action);
+    if (admin && !isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
+    const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
+    observedAction = command.action;
     lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) throw new GameError('resource-exhausted', '目前較忙，請稍後重試同一操作。');
+    if (admin) {
+      if (command.action === 'adminGrant') {
+        const previous = databaseRequest('/adminAudit/' + command.requestId);
+        // Batch issuance is infrequent and bounded; no polling or per-player fetches.
+        const players = previous ? null : databaseRequest('/players');
+        const planned = planAdminGrant(players, command, user, previous, Date.now());
+        if (!planned.duplicate) {
+          const updates = { ['adminAudit/' + command.requestId]: planned.receipt };
+          for (const [uid, record] of Object.entries(planned.records)) {
+            updates['monitorPlayers/' + uid] = monitorProjection(record, null, planned.events[uid]);
+            updates['players/' + uid] = record;
+            updates['leaderboard/' + uid + '/credits'] = record.game.credits;
+            updates['leaderboard/' + uid + '/revision'] = record.revision;
+            updates['auditEvents/' + uid + '/' + command.requestId] = planned.events[uid];
+          }
+          databaseRequest('/', 'patch', updates);
+        }
+        return backendJson({ ok: true, data: planned.receipt });
+      }
+      const target = command.args.targetUid;
+      const previous = databaseRequest('/adminAudit/' + command.requestId);
+      const current = previous ? null : databaseRequest('/players/' + target);
+      const planned = planModeration(current, command, user, previous, Date.now());
+      if (!planned.duplicate) {
+        const projection = monitorProjection(planned.record, null, planned.event);
+        databaseRequest('/', 'patch', {
+          ['players/' + target]: planned.record,
+          ['monitorPlayers/' + target]: projection,
+          ['auditEvents/' + target + '/' + command.requestId]: planned.event,
+          ['adminAudit/' + command.requestId]: planned.receipt,
+        });
+      }
+      return backendJson({ ok: true, data: planned.receipt });
+    }
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
     if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
@@ -97,6 +135,7 @@ function doPost(event) {
     if (used + cost > MAX_ACTIONS_PER_DAY) throw new GameError('resource-exhausted', '今日免費服務額度已達上限，明日再試；積分已保留。');
     properties.setProperty('DAILY_USAGE', JSON.stringify({ day, count: used + cost }));
     const current = databaseRequest('/players/' + user.uid);
+    assertAccountActive(current);
     if (command.action === 'findPlayers') {
       readAccount(current);
       const cache = CacheService.getScriptCache(), key = 'gift-search:' + user.uid;
@@ -113,12 +152,16 @@ function doPost(event) {
       const gift = planGift(current, receiver, command, user, recipientRanking, ledger, Date.now());
       if (!gift.duplicate) {
         const updates = {};
+        updates['monitorPlayers/' + user.uid] = monitorProjection(gift.sender, rankingEntry(user, gift.sender), gift.sentEvent, user);
+        updates['monitorPlayers/' + recipientUid] = monitorProjection(gift.receiver, recipientRanking, gift.receivedEvent);
         updates['players/' + user.uid] = gift.sender;
         updates['players/' + recipientUid] = gift.receiver;
         updates['leaderboard/' + user.uid] = rankingEntry(user, gift.sender);
         updates['leaderboard/' + recipientUid] = { ...(recipientRanking || publicPlayer(recipientUid)), credits: gift.receiver.game.credits, revision: gift.receiver.revision };
         updates['auditEvents/' + user.uid + '/' + gift.result.id] = gift.sentEvent;
         updates['auditEvents/' + recipientUid + '/' + gift.result.id] = gift.receivedEvent;
+        updates['monitorTransfers/' + user.uid + '/' + gift.result.id] = gift.sentEvent;
+        updates['monitorTransfers/' + recipientUid + '/' + gift.result.id] = gift.receivedEvent;
         updates['giftTransfers/' + user.uid + '/' + command.requestId] = gift.ledger;
         databaseRequest('/', 'patch', updates);
       }
@@ -134,6 +177,7 @@ function doPost(event) {
     if (!applied.duplicate) {
       // One atomic multi-location PATCH: wallet, ranking and audit cannot diverge.
       const updates = {};
+      updates['monitorPlayers/' + user.uid] = monitorProjection(record, rankingEntry(user, record), record.engine.lastEvent, user);
       updates['players/' + user.uid] = record;
       updates['leaderboard/' + user.uid] = rankingEntry(user, record);
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
@@ -145,6 +189,21 @@ function doPost(event) {
       onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
     const known = error instanceof GameError;
+    // Aggregate only authenticated validation failures. Retries, stale revisions,
+    // outages and high winnings are not treated as proof of cheating.
+    if (verifiedUser && known && ['invalid-argument', 'already-exists', 'permission-denied', 'failed-precondition'].includes(error.code)) {
+      try {
+        const cache = CacheService.getScriptCache(), key = 'monitor-reject:' + verifiedUser.uid, now = Date.now();
+        let counts = JSON.parse(cache.get(key) || 'null');
+        if (!counts || now - counts.since >= 3600000) counts = { since: now, count: 0, published: 0 };
+        counts.count++; counts.lastAt = now; counts.code = error.code; counts.action = observedAction || 'invalid';
+        if (now - counts.published >= 30000 || [5,20,100].includes(counts.count)) {
+          counts.published = now;
+          databaseRequest('/monitorAlerts/' + verifiedUser.uid, 'put', counts);
+        }
+        cache.put(key, JSON.stringify(counts), 3600);
+      } catch { /* Observability must never turn a rejection into an accepted operation. */ }
+    }
     return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
   } finally { if (lock?.hasLock()) lock.releaseLock(); }
 }

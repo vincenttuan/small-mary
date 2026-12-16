@@ -243,6 +243,9 @@ const RUN_MS = 5852;
 class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
+function assertAccountActive(record) {
+  if (record?.moderation?.suspended === true) throw new GameError('permission-denied', '帳號已暫停：' + (record.moderation.reason || '請聯絡管理員。'));
+}
 const fail = (code, message) => { throw new GameError(code, message); };
 const specs = { open: [], checkIn: [], gift: ['recipientUid', 'amount'], findPlayers: ['query', 'offset'], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 function identityFromAuth(auth) {
@@ -271,6 +274,7 @@ function validateCommand(command) {
 }
 function applyCommand(current, command, user, { now = Date.now(), draw, roundId } = {}) {
   validateCommand(command);
+  assertAccountActive(current);
   if (['gift', 'findPlayers'].includes(command.action)) fail('invalid-argument', '此操作必須由專用後端處理。');
   const { action, args, requestId } = command;
   const fingerprint = JSON.stringify([action, args, command.revision ?? null]);
@@ -289,6 +293,7 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   const game = readAccount(original);
   if (!oldEngine && game.pending) fail('failed-precondition', '升級前的未結算局需要管理員確認，存檔已保留。');
   const before = { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet };
+  const submittedBets = [...(args.bets || game.bets)];
   let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
   let checkIn = original.dailyCheckIn;
   const rng = max => {
@@ -359,7 +364,7 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   const revision = current === null ? 0 : original.revision + 1;
   const receipts = Object.fromEntries(Object.entries(oldEngine?.receipts || {}).sort((a, b) => a[1].revision - b[1].revision).slice(-31));
   receipts[requestId] = { fingerprint, result, revision, giftRevision: oldEngine?.giftRevision || 0 };
-  const event = { requestId, action, at: now, revision, before,
+  const event = { requestId, action, at: now, revision, before, bets: submittedBets,
     after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
   const engine = { version: 2, giftRevision: oldEngine?.giftRevision || 0, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
@@ -391,6 +396,8 @@ function withGiftReceipt(record, receipt) {
 // accounts, both rankings, both audits and the permanent ledger in ONE PATCH.
 function planGift(sender, receiver, command, user, recipientProfile, ledger, now) {
   validateCommand(command);
+  assertAccountActive(sender);
+  assertAccountActive(receiver);
   if (command.action !== 'gift') giftFail('invalid-argument', '贈送操作錯誤。');
   const fingerprint = JSON.stringify([command.action, command.args, command.revision]);
   if (ledger) {
@@ -431,6 +438,160 @@ function planGift(sender, receiver, command, user, recipientProfile, ledger, now
     giftReceipts: withGiftReceipt(receiver, received), engine: { ...receiver.engine, giftRevision: incoming } };
   return { duplicate: false, sender: senderRecord, receiver: receiverRecord, result, sentEvent, receivedEvent,
     receiptRevision: senderRevision, ledger: { ...common, fingerprint, senderRevision, receiverRevision, result } };
+}
+
+// server/monitor.js
+
+function validateAdminCommand(command) {
+  if (!command || Array.isArray(command) || Object.keys(command).sort().join(',') !== 'action,args,requestId' ||
+      !['moderate','adminGrant'].includes(command.action) || typeof command.requestId !== 'string' || !/^[A-Za-z0-9_-]{16,80}$/.test(command.requestId)) throw new GameError('invalid-argument', '管理操作格式錯誤。');
+  const a = command.args;
+  if (command.action === 'adminGrant') {
+    if (!a || Object.keys(a).sort().join(',') !== 'amount,reason,recipientUids' ||
+        !Number.isSafeInteger(a.amount) || a.amount < 50 || a.amount > 1000 || a.amount % 50 ||
+        typeof a.reason !== 'string' || a.reason.trim().length < 2 || a.reason.length > 200 ||
+        !Array.isArray(a.recipientUids) || a.recipientUids.length < 1 || a.recipientUids.length > 500 ||
+        new Set(a.recipientUids).size !== a.recipientUids.length ||
+        !a.recipientUids.every(uid => typeof uid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(uid))) throw new GameError('invalid-argument', '每人限 50～1,000 分、50 的倍數，每批最多 500 位不同玩家。');
+    return command;
+  }
+  if (!a || Object.keys(a).sort().join(',') !== 'expectedVersion,reason,suspended,targetUid' ||
+      typeof a.targetUid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(a.targetUid) ||
+      typeof a.suspended !== 'boolean' || typeof a.reason !== 'string' || a.reason.trim().length < 2 || a.reason.length > 200 ||
+      !Number.isSafeInteger(a.expectedVersion) || a.expectedVersion < 0) throw new GameError('invalid-argument', '請指定玩家、目前管理版本及 2～200 字原因。');
+  return command;
+}
+
+function planAdminGrant(players, command, user, previous, now) {
+  if (!isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以發分。');
+  validateAdminCommand(command);
+  if (command.action !== 'adminGrant') throw new GameError('invalid-argument', '發分操作錯誤。');
+  const fingerprint = JSON.stringify([command.action, command.args]);
+  if (previous) {
+    if (previous.fingerprint !== fingerprint || previous.actorUid !== user.uid) throw new GameError('already-exists', '管理操作編號已使用。');
+    return { duplicate: true, receipt: previous };
+  }
+  const records = {}, events = {}, { amount, reason, recipientUids } = command.args;
+  for (const uid of recipientUids) {
+    const current = players[uid];
+    if (!current?.game) throw new GameError('not-found', '收件帳號不存在，整批未發放。');
+    readAccount(current);
+    if (current.moderation?.suspended) throw new GameError('failed-precondition', '名單包含已暫停帳號，整批未發放；請重新選擇。');
+    const game = { ...current.game, credits: current.game.credits + amount }, revision = current.revision + 1;
+    const giftRevision = (current.engine?.giftRevision || 0) + 1;
+    if (![game.credits + game.bonus + game.reservedBet, revision, giftRevision].every(Number.isSafeInteger)) throw new GameError('out-of-range', '有帳號超過安全計分上限，整批未發放。');
+    const event = { requestId: command.requestId, action: 'admin-grant', at: now, revision, actorUid: user.uid, reason: reason.trim(),
+      before: { credits: current.game.credits, bonus: game.bonus, reservedBet: game.reservedBet },
+      after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result: { amount } };
+    // External credit revision preserves confirmation of an in-flight game.
+    records[uid] = { ...current, game, revision, ...(current.engine ? { engine: { ...current.engine, giftRevision } } : {}) };
+    events[uid] = event;
+  }
+  return { duplicate: false, records, events, receipt: { action: 'adminGrant', requestId: command.requestId, actorUid: user.uid,
+    at: now, amount, total: amount * recipientUids.length, recipientUids, reason: reason.trim(), fingerprint } };
+}
+
+function planModeration(current, command, user, previous, now) {
+  if (!isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
+  validateAdminCommand(command);
+  if (command.action !== 'moderate') throw new GameError('invalid-argument', '帳號管理操作錯誤。');
+  const fingerprint = JSON.stringify(command.args), a = command.args;
+  if (previous) {
+    if (previous.fingerprint !== fingerprint || previous.actorUid !== user.uid) throw new GameError('already-exists', '管理操作編號已使用。');
+    return { duplicate: true, receipt: previous };
+  }
+  if (a.targetUid === user.uid || current?.monitorMeta?.developer) throw new GameError('failed-precondition', '不能暫停開發者帳號。');
+  if (!current?.game) throw new GameError('not-found', '玩家帳號不存在。');
+  readAccount(current);
+  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('aborted', '帳號管理狀態已變更，請重新確認。');
+  const moderation = { suspended: a.suspended, reason: a.reason.trim(), at: now, actorUid: user.uid,
+    version: a.expectedVersion + 1, requestId: command.requestId };
+  const record = { ...current, revision: current.revision + 1, moderation };
+  const receipt = { ...moderation, fingerprint, targetUid: a.targetUid, revision: record.revision };
+  const event = { action: a.suspended ? 'suspend' : 'resume', requestId: command.requestId, at: now,
+    revision: record.revision, reason: moderation.reason, actorUid: user.uid };
+  return { duplicate: false, record, receipt, event };
+}
+
+function newSources(record) {
+  const baseline = record.monitorMeta?.accountingBaseline || record.engine?.baseline || {credits:record.initialCredits ?? 500,at:0,legacy:true};
+  return { baseline: baseline.credits,
+    legacy: baseline.legacy === true, gameNet: 0, collected: 0, spent: 0, refunded: 0,
+    sent: 0, received: 0, sentCount: 0, receivedCount: 0, daily: 0, developerRefill: 0, adminGranted: 0, adminGrantCount: 0,
+    campaigns: Object.values(record.rewards || {}).reduce((n, r) => n + (Number.isSafeInteger(r.amount) && (r.at || Infinity) > baseline.at ? r.amount : 0), 0) };
+}
+function addSourceEvent(sources, event) {
+  if (!event?.before || !event.after) return sources;
+  if (event.action === 'admin-reopening-grant') return sources; // Campaign receipts counted separately.
+  const s = { ...sources }, delta = event.after.credits - event.before.credits;
+  if (!Number.isSafeInteger(delta)) return s;
+  const refill = event.refill ? 500 : 0;
+  s.developerRefill += refill;
+  if (event.action === 'gift-send') { s.sent += -delta; s.sentCount++; }
+  else if (event.action === 'gift-receive') { s.received += delta; s.receivedCount++; }
+  else if (event.action === 'checkIn') s.daily += delta - refill;
+  else if (event.action === 'admin-grant') { s.adminGranted = (s.adminGranted || 0) + delta; s.adminGrantCount = (s.adminGrantCount || 0) + 1; }
+  else {
+    const net = delta - refill; s.gameNet += net;
+    if (event.action === 'collect') s.collected += net;
+    else if (net < 0) s.spent += -net;
+    else if (event.action === 'clear') s.refunded += net;
+  }
+  return s;
+}
+
+// Only trusted backend events enter this projection; no extra database reads.
+function monitorProjection(record, profile, event = null, user = null) {
+  const old = record.monitorMeta || {}, now = event?.at || old.lastActivity || record.engine?.lastActionAt || record.createdAt;
+  const events = [...(old.events || [])];
+  const fresh = event && !events.some(e => e.requestId === event.requestId && e.action === event.action);
+  if (fresh) events.push(event);
+  const sources = fresh ? addSourceEvent(old.sources || newSources(record), event) : old.sources || newSources(record);
+  const accounted = sources.baseline + sources.gameNet + sources.received - sources.sent + sources.daily + sources.developerRefill + sources.campaigns + (sources.adminGranted || 0);
+  const unexplained = record.game.credits - accounted;
+  const window = old.window && now - old.window.start < 60000 ? { ...old.window } : { start: now, actions: 0, gifts: 0 };
+  if (event && !['suspend', 'resume', 'open'].includes(event.action)) window.actions++;
+  if (event?.action === 'gift-send') window.gifts++;
+  const roundActions = ['playSelection', 'spinSelection', 'spin', 'continuePlay', 'settle', 'guess'];
+  const lastRound = event && roundActions.includes(event.action) ? event : old.lastRound || null;
+  const developer = user ? isDeveloper(user) : old.developer === true;
+  record.monitorMeta = { events: events.slice(-20), window, lastActivity: now, lastRound, developer, sources,
+    accountingBaseline: old.accountingBaseline || record.engine?.baseline || { credits: sources.baseline, at: 0, legacy: true },
+    profile: profile || old.profile || { name: '玩家', photoURL: '' } };
+  const risk = [];
+  if (window.actions >= 60) risk.push('一分鐘內操作達 60 次，需人工查看');
+  if (window.gifts >= 5) risk.push('一分鐘內贈送達 5 次，需人工查看');
+  if (event?.after && ['credits', 'bonus', 'reservedBet'].some(k => event.after[k] !== record.game[k])) risk.push('交易紀錄與存檔不一致，需檢查系統');
+  if (unexplained !== 0) risk.push('歷史紀錄有未對帳差額，需查證，不能據此判定作弊');
+  return { ...record.monitorMeta.profile, credits: record.game.credits, bonus: record.game.bonus,
+    bets: record.game.bets, reservedBet: record.game.reservedBet, pending: !!record.game.pending,
+    lockedUntil: record.engine?.lockedUntil || 0, revision: record.revision, lastActivity: now,
+    lastRound, latest: event || events.at(-1) || null, events: events.slice(-20), risk, developer,
+    sources: { ...sources, unexplained }, moderation: record.moderation || { suspended: false, version: 0 } };
+}
+
+// Editor-only bootstrap: never exposed through doPost; preserves every balance.
+function initializeMonitor() {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const players = databaseRequest('/players') || {}, profiles = databaseRequest('/leaderboard') || {}, audit = databaseRequest('/auditEvents') || {}, updates = {};
+    for (const [uid, record] of Object.entries(players)) {
+      if (!record?.game) continue;
+      const events = Object.values(audit[uid] || {}).sort((a,b) => a.revision - b.revision || a.at - b.at);
+      const accountingBaseline = record.monitorMeta?.accountingBaseline || record.engine?.baseline || {
+        credits: record.game.credits - events.reduce((n,e)=>n+(e.before&&e.after ? e.after.credits-e.before.credits : 0),0), at:0, legacy:true };
+      record.monitorMeta = { ...(record.monitorMeta || {}), accountingBaseline };
+      record.monitorMeta = { ...record.monitorMeta, sources: events.filter(e=>e.at >= accountingBaseline.at).reduce(addSourceEvent, newSources(record)), events: events.slice(-20),
+        lastActivity: events.at(-1)?.at || record.engine?.lastActionAt || record.createdAt,
+        lastRound: events.filter(e => ['playSelection', 'spinSelection', 'spin', 'continuePlay', 'settle', 'guess'].includes(e.action)).at(-1) || null };
+      updates['monitorPlayers/' + uid] = monitorProjection(record, profiles[uid]);
+      for (const [key, event] of Object.entries(audit[uid] || {})) if (['gift-send','gift-receive'].includes(event.action)) updates['monitorTransfers/' + uid + '/' + key] = event;
+      updates['players/' + uid + '/monitorMeta'] = record.monitorMeta;
+    }
+    updates['serviceStatus/monitorEnabled'] = true;
+    databaseRequest('/', 'patch', updates);
+    console.log('Monitoring initialized; balances unchanged; players: ' + Object.keys(players).length);
+  } finally { lock.releaseLock(); }
 }
 
 // server/reopening-reward.js
@@ -570,16 +731,54 @@ function giftSearchDirectory() {
   return profiles;
 }
 function doPost(event) {
-  let lock;
+  let lock, verifiedUser, observedAction;
   try {
     const body = event?.postData?.contents || '';
-    if (body.length > 16000) throw new GameError('invalid-argument', '請求過大。');
+    if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
-    const command = validateCommand(payload.command);
     const user = verifyPlayer(payload.idToken);
+    verifiedUser = user;
+    const admin = ['moderate','adminGrant'].includes(payload.command?.action);
+    if (admin && !isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
+    const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
+    observedAction = command.action;
     lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) throw new GameError('resource-exhausted', '目前較忙，請稍後重試同一操作。');
+    if (admin) {
+      if (command.action === 'adminGrant') {
+        const previous = databaseRequest('/adminAudit/' + command.requestId);
+        // Batch issuance is infrequent and bounded; no polling or per-player fetches.
+        const players = previous ? null : databaseRequest('/players');
+        const planned = planAdminGrant(players, command, user, previous, Date.now());
+        if (!planned.duplicate) {
+          const updates = { ['adminAudit/' + command.requestId]: planned.receipt };
+          for (const [uid, record] of Object.entries(planned.records)) {
+            updates['monitorPlayers/' + uid] = monitorProjection(record, null, planned.events[uid]);
+            updates['players/' + uid] = record;
+            updates['leaderboard/' + uid + '/credits'] = record.game.credits;
+            updates['leaderboard/' + uid + '/revision'] = record.revision;
+            updates['auditEvents/' + uid + '/' + command.requestId] = planned.events[uid];
+          }
+          databaseRequest('/', 'patch', updates);
+        }
+        return backendJson({ ok: true, data: planned.receipt });
+      }
+      const target = command.args.targetUid;
+      const previous = databaseRequest('/adminAudit/' + command.requestId);
+      const current = previous ? null : databaseRequest('/players/' + target);
+      const planned = planModeration(current, command, user, previous, Date.now());
+      if (!planned.duplicate) {
+        const projection = monitorProjection(planned.record, null, planned.event);
+        databaseRequest('/', 'patch', {
+          ['players/' + target]: planned.record,
+          ['monitorPlayers/' + target]: projection,
+          ['auditEvents/' + target + '/' + command.requestId]: planned.event,
+          ['adminAudit/' + command.requestId]: planned.receipt,
+        });
+      }
+      return backendJson({ ok: true, data: planned.receipt });
+    }
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
     if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
@@ -592,6 +791,7 @@ function doPost(event) {
     if (used + cost > MAX_ACTIONS_PER_DAY) throw new GameError('resource-exhausted', '今日免費服務額度已達上限，明日再試；積分已保留。');
     properties.setProperty('DAILY_USAGE', JSON.stringify({ day, count: used + cost }));
     const current = databaseRequest('/players/' + user.uid);
+    assertAccountActive(current);
     if (command.action === 'findPlayers') {
       readAccount(current);
       const cache = CacheService.getScriptCache(), key = 'gift-search:' + user.uid;
@@ -608,12 +808,16 @@ function doPost(event) {
       const gift = planGift(current, receiver, command, user, recipientRanking, ledger, Date.now());
       if (!gift.duplicate) {
         const updates = {};
+        updates['monitorPlayers/' + user.uid] = monitorProjection(gift.sender, rankingEntry(user, gift.sender), gift.sentEvent, user);
+        updates['monitorPlayers/' + recipientUid] = monitorProjection(gift.receiver, recipientRanking, gift.receivedEvent);
         updates['players/' + user.uid] = gift.sender;
         updates['players/' + recipientUid] = gift.receiver;
         updates['leaderboard/' + user.uid] = rankingEntry(user, gift.sender);
         updates['leaderboard/' + recipientUid] = { ...(recipientRanking || publicPlayer(recipientUid)), credits: gift.receiver.game.credits, revision: gift.receiver.revision };
         updates['auditEvents/' + user.uid + '/' + gift.result.id] = gift.sentEvent;
         updates['auditEvents/' + recipientUid + '/' + gift.result.id] = gift.receivedEvent;
+        updates['monitorTransfers/' + user.uid + '/' + gift.result.id] = gift.sentEvent;
+        updates['monitorTransfers/' + recipientUid + '/' + gift.result.id] = gift.receivedEvent;
         updates['giftTransfers/' + user.uid + '/' + command.requestId] = gift.ledger;
         databaseRequest('/', 'patch', updates);
       }
@@ -629,6 +833,7 @@ function doPost(event) {
     if (!applied.duplicate) {
       // One atomic multi-location PATCH: wallet, ranking and audit cannot diverge.
       const updates = {};
+      updates['monitorPlayers/' + user.uid] = monitorProjection(record, rankingEntry(user, record), record.engine.lastEvent, user);
       updates['players/' + user.uid] = record;
       updates['leaderboard/' + user.uid] = rankingEntry(user, record);
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
@@ -640,6 +845,21 @@ function doPost(event) {
       onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
     const known = error instanceof GameError;
+    // Aggregate only authenticated validation failures. Retries, stale revisions,
+    // outages and high winnings are not treated as proof of cheating.
+    if (verifiedUser && known && ['invalid-argument', 'already-exists', 'permission-denied', 'failed-precondition'].includes(error.code)) {
+      try {
+        const cache = CacheService.getScriptCache(), key = 'monitor-reject:' + verifiedUser.uid, now = Date.now();
+        let counts = JSON.parse(cache.get(key) || 'null');
+        if (!counts || now - counts.since >= 3600000) counts = { since: now, count: 0, published: 0 };
+        counts.count++; counts.lastAt = now; counts.code = error.code; counts.action = observedAction || 'invalid';
+        if (now - counts.published >= 30000 || [5,20,100].includes(counts.count)) {
+          counts.published = now;
+          databaseRequest('/monitorAlerts/' + verifiedUser.uid, 'put', counts);
+        }
+        cache.put(key, JSON.stringify(counts), 3600);
+      } catch { /* Observability must never turn a rejection into an accepted operation. */ }
+    }
     return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
   } finally { if (lock?.hasLock()) lock.releaseLock(); }
 }
@@ -786,7 +1006,19 @@ function verifyBackendRuntime() {
   check(savedGift.giftSender.game.credits + savedGift.giftReceiver.game.credits === record.game.credits + 500, 'gift conservation');
   check(savedGift.giftReceiver.game.credits === 650 && savedGift.giftReceivedAudit.result.amount === 150, 'gift receipt');
   check(planGift(savedGift.giftSender, null, giftCommand, user, null, savedGift.giftLedger, now + 400).duplicate, 'gift permanent replay');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts'], syntheticOnly: true };
+  const monitorDev = { ...giftUser, uid: 'synthetic-admin' };
+  const grantCommand = { action: 'adminGrant', requestId: 'runtime_admin_grant_0001', args: { recipientUids: ['synthetic-target'], amount: 1000, reason: '隔離驗收' } };
+  const grantPlan = planAdminGrant({ 'synthetic-target': other }, grantCommand, monitorDev, null, now + 500);
+  check(grantPlan.records['synthetic-target'].game.credits === 1500, 'admin grant');
+  check(planAdminGrant(null, grantCommand, monitorDev, grantPlan.receipt, now + 600).duplicate, 'admin grant replay');
+  const projection = monitorProjection(grantPlan.records['synthetic-target'], { name: '隔離玩家' }, grantPlan.events['synthetic-target']);
+  check(projection.sources.adminGranted === 1000 && projection.sources.unexplained === 0, 'monitor sources');
+  const suspendCommand = { action: 'moderate', requestId: 'runtime_suspend_0001', args: { targetUid: 'synthetic-target', suspended: true, expectedVersion: 0, reason: '隔離驗收' } };
+  const suspended = planModeration(grantPlan.records['synthetic-target'], suspendCommand, monitorDev, null, now + 700);
+  rejected = false; try { assertAccountActive(suspended.record); } catch (e) { rejected = e.code === 'permission-denied'; }
+  check(rejected, 'suspension enforcement');
+  databaseRequest('/', 'patch', { [root + '/monitorGrant']: grantPlan.receipt, [root + '/monitorProjection']: projection, [root + '/monitorSuspension']: suspended.receipt });
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts', 'admin grant', 'admin grant replay', 'monitor sources', 'suspension enforcement'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

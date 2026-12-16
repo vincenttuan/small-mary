@@ -69,7 +69,19 @@ function verifyBackendRuntime() {
   check(savedGift.giftSender.game.credits + savedGift.giftReceiver.game.credits === record.game.credits + 500, 'gift conservation');
   check(savedGift.giftReceiver.game.credits === 650 && savedGift.giftReceivedAudit.result.amount === 150, 'gift receipt');
   check(planGift(savedGift.giftSender, null, giftCommand, user, null, savedGift.giftLedger, now + 400).duplicate, 'gift permanent replay');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts'], syntheticOnly: true };
+  const monitorDev = { ...giftUser, uid: 'synthetic-admin' };
+  const grantCommand = { action: 'adminGrant', requestId: 'runtime_admin_grant_0001', args: { recipientUids: ['synthetic-target'], amount: 1000, reason: '隔離驗收' } };
+  const grantPlan = planAdminGrant({ 'synthetic-target': other }, grantCommand, monitorDev, null, now + 500);
+  check(grantPlan.records['synthetic-target'].game.credits === 1500, 'admin grant');
+  check(planAdminGrant(null, grantCommand, monitorDev, grantPlan.receipt, now + 600).duplicate, 'admin grant replay');
+  const projection = monitorProjection(grantPlan.records['synthetic-target'], { name: '隔離玩家' }, grantPlan.events['synthetic-target']);
+  check(projection.sources.adminGranted === 1000 && projection.sources.unexplained === 0, 'monitor sources');
+  const suspendCommand = { action: 'moderate', requestId: 'runtime_suspend_0001', args: { targetUid: 'synthetic-target', suspended: true, expectedVersion: 0, reason: '隔離驗收' } };
+  const suspended = planModeration(grantPlan.records['synthetic-target'], suspendCommand, monitorDev, null, now + 700);
+  rejected = false; try { assertAccountActive(suspended.record); } catch (e) { rejected = e.code === 'permission-denied'; }
+  check(rejected, 'suspension enforcement');
+  databaseRequest('/', 'patch', { [root + '/monitorGrant']: grantPlan.receipt, [root + '/monitorProjection']: projection, [root + '/monitorSuspension']: suspended.receipt });
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts', 'admin grant', 'admin grant replay', 'monitor sources', 'suspension enforcement'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

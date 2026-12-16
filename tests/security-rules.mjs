@@ -65,5 +65,24 @@ try {
   await assertFails(get(query(ref(db, 'leaderboard'), orderByChild('credits'), limitToLast(101))));
   await assertFails(get(query(ref(guest, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
   await assertSucceeds(get(ref(guest, 'serviceStatus')));
+  for(const client of [db,guest,env.authenticatedContext('impostor',{...claims,email:'vincenttuan@gmail.com',email_verified:false}).database(),env.authenticatedContext('impostor',{...claims,email:'vincenttuan@gmail.com',firebase:{sign_in_provider:'password'}}).database()]) {
+    for(const path of ['monitorPlayers','monitorAlerts','presence','adminAudit/request_0001']) await assertFails(get(ref(client,path)));
+    await assertFails(get(query(ref(client,'monitorTransfers/tester'),orderByChild('at'),limitToLast(50))));
+  }
+  for(const path of ['monitorPlayers','monitorAlerts','presence','adminAudit/request_0001']) await assertSucceeds(get(ref(developer,path)));
+  for(const root of ['auditEvents','monitorTransfers']) {
+    await assertSucceeds(get(query(ref(developer,root+'/tester'),orderByChild('at'),limitToLast(50))));
+    await assertFails(get(ref(developer,root+'/tester')));
+    await assertFails(get(query(ref(developer,root+'/tester'),orderByChild('at'),limitToLast(51))));
+  }
+  for(const client of [db,developer,guest]) for(const path of ['monitorPlayers/tester','monitorAlerts/tester','adminAudit/request_0001','monitorTransfers/tester/request','players/tester/moderation'])await assertFails(set(ref(client,path),{suspended:false,credits:99999}));
+  const telemetry={session:'presence_session_0001',bets:'1,0,0,0,0,0,0,0',visibility:'visible',at:Date.now()};
+  await assertSucceeds(set(ref(db,'presence/tester/0'),telemetry));
+  await assertSucceeds(get(ref(db,'presence/tester')));await assertFails(get(ref(db,'presence/other')));
+  await assertFails(set(ref(db,'presence/other/0'),telemetry));await assertFails(set(ref(guest,'presence/tester/0'),telemetry));
+  for(const value of [{...telemetry,credits:1000},{...telemetry,at:Date.now()+60000},{...telemetry,bets:'100,0,0,0,0,0,0,0'},{...telemetry,session:100}])await assertFails(set(ref(db,'presence/tester/1'),value));
+  await assertFails(set(ref(db,'presence/tester/8'),telemetry));await assertFails(set(ref(db,'presence/tester/0'),telemetry));
+  await assertSucceeds(set(ref(db,'presence/tester/0'),null));
+  console.log('PASS monitor rules: verified developer-only data, bounded histories, no client grant/moderation, isolated bounded telemetry');
   console.log('PASS secure rules: all client score/create/delete/audit/ranking writes denied, private reads protected, bounded ranking reads retained');
 } finally { await env.cleanup(); }
