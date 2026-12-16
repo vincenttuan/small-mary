@@ -1,20 +1,30 @@
 {
-  "version": 7,
-  "adminSourceCommit": "a4eb0eec3468b34468b00c538474b4db7e53c02a",
+  "version": 8,
+  "adminSourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
   "gifts": {
-    "sourceCommit": "a4eb0eec3468b34468b00c538474b4db7e53c02a",
+    "sourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
     "enabledOn": "2026-12-16T09:22:32+08:00",
     "unit": 50,
-    "runtimeVerifiedAt": 1797383986854,
+    "runtimeVerifiedAt": 1797385118813,
     "httpProbesPassed": 14,
     "enabled": true,
     "atomicPaths": 7,
     "permanentReplayLedger": true,
-    "developerOutgoingDisabled": true
+    "developerOutgoingDisabled": false,
+    "developerOutgoingEnabledOn": "2026-12-16T09:39:00+08:00"
   },
   "smallSymbolPayouts": {
     "sourceCommit": "9ac35bd11713c6c70676c51400ef362c79905485",
-    "points": [50, 20, 15, 10, 10, 10, 5, 5],
+    "points": [
+      50,
+      20,
+      15,
+      10,
+      10,
+      10,
+      5,
+      5
+    ],
     "runtimeVerifiedAt": 1797381306235,
     "preservesExistingBonus": true
   },
