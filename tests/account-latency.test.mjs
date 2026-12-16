@@ -16,13 +16,13 @@ const source = (await readFile(new URL('../js/account.js', import.meta.url), 'ut
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
-async function fixture() {
+async function fixture(userOverrides = {}) {
   let authChanged, id = 0, clock = 1000;
   const user = { uid: 'synthetic-player', email: 'player@example.com', emailVerified: true,
-    providerData: [{ providerId: 'google.com' }], getIdToken: async () => 'test-token' };
+    providerData: [{ providerId: 'google.com' }], getIdToken: async () => 'test-token', ...userOverrides };
   let record = applyCommand(null, { action: 'open', args: {}, requestId: 'initial-request-id' }, user, { now: clock }).record;
   const status = { gameEnabled: true, apiUrl: 'https://script.google.com/macros/s/test-deployment/exec' };
-  const listeners = new Map(), calls = [], states = [], reads = [];
+  const listeners = new Map(), calls = [], states = [], reads = [], presenceUpdates = [];
   const snapshot = value => ({ val: () => value });
   const emit = (path, value) => listeners.get(path)?.(snapshot(value));
   const sdk = {
@@ -51,9 +51,10 @@ async function fixture() {
   });
   vm.runInContext(source + '\nglobalThis.connect = connectAccount;', context);
   const service = await context.connect({ onSession() {}, onState: (state, revision) => states.push({ state, revision }),
-    onConnection() {}, onError: error => { throw error; } });
+    onConnection() {}, onLeaderboardPresence: value => presenceUpdates.push(value), onError: error => { throw error; } });
   await authChanged(user);
-  return { service, calls, states, reads, listeners,
+  return { service, calls, states, reads, listeners, presenceUpdates, emit,
+    switchToPlayer: () => authChanged({ ...user, email: 'player@example.com' }),
     commit(index, draw = 3) {
       const command = calls[index].command;
       const applied = applyCommand(record, command, user, { now: clock, draw, roundId: `server-round-${index}-identifier` });
@@ -69,7 +70,32 @@ test('existing credits load without RPC or leaderboard work; leaderboard subscri
   assert.equal(f.calls.length, 0); assert.equal(f.states.at(-1).state.credits, 500);
   assert.equal(f.listeners.has('leaderboard'), false);
   f.service.watchLeaderboard(true); assert.equal(f.listeners.has('leaderboard'), true);
+  assert.equal(f.listeners.has('presence'), false);
   f.service.watchLeaderboard(false); assert.equal(f.listeners.has('leaderboard'), false);
+});
+
+test('developer presence is live only while leaderboard is open; stale events cannot cross sessions', async () => {
+  const f = await fixture({ email: 'vincenttuan@gmail.com' });
+  assert.equal(f.listeners.has('presence'), false);
+  f.service.watchLeaderboard(true);
+  assert.equal(f.listeners.has('presence'), true);
+  const online = { other: { 0: { session: 'synthetic-session' } } };
+  f.emit('presence', online); assert.equal(f.presenceUpdates.at(-1), online);
+  const old = f.listeners.get('presence');
+  f.service.watchLeaderboard(false);
+  assert.equal(f.listeners.has('presence'), false);
+  old({ val: () => online }); assert.equal(f.presenceUpdates.at(-1), null);
+  f.service.watchLeaderboard(true);
+  f.emit('presence', online);
+  f.emit('.info/connected', false); assert.equal(f.presenceUpdates.at(-1), null);
+  f.emit('presence', online); assert.equal(f.presenceUpdates.at(-1), null);
+  f.emit('.info/connected', true);
+  f.emit('presence', online); assert.equal(f.presenceUpdates.at(-1), online);
+  const previousSession = f.listeners.get('presence');
+  await f.switchToPlayer();
+  assert.equal(f.listeners.has('presence'), false);
+  previousSession({ val: () => online }); assert.equal(f.presenceUpdates.at(-1), null);
+  await f.logout(); assert.equal(f.listeners.has('leaderboard'), false);
 });
 
 test('Spin and guess use committed snapshots while old HTTP replies remain pending; no late retry', async () => {

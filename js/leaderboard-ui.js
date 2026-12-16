@@ -1,9 +1,9 @@
-import { countryLabel, googleAvatar } from './leaderboard.js?v=190fd742022dc128';
+import { countryLabel, googleAvatar } from './leaderboard.js?v=c72bc2752e0cd61c';
 
 export function setupLeaderboard({ document, onVisibility = () => {} }) {
   const $ = id => document.getElementById(id);
   const dialog = $('leaderboard-dialog');
-  let uid = null, rows = [];
+  let uid = null, rows = [], developer = false, presence = null;
   $('leaderboard-open').addEventListener('click', () => {
     dialog.showModal(); draw(); onVisibility(true);
   });
@@ -35,7 +35,17 @@ export function setupLeaderboard({ document, onVisibility = () => {} }) {
             img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
             img.addEventListener('error', () => img.remove(), { once: true }); content.append(img);
           }
-          const name = document.createElement('span'); name.textContent = value; content.append(name); cell.append(content);
+          const identity = document.createElement('div'); identity.className = 'leaderboard-identity';
+          const name = document.createElement('span'); name.textContent = value; identity.append(name);
+          if (developer) {
+            const online = presence === null ? null : Object.values(presence[entry.uid] || {}).length > 0;
+            const indicator = document.createElement('small');
+            indicator.className = 'leaderboard-presence' + (online === true ? ' is-online' : '');
+            indicator.textContent = online === null ? '◌ 狀態同步中' : online ? '● 在線' : '○ 離線';
+            indicator.title = '僅開發者可見；玩家需載入新版，斷線判定可能稍有延遲。';
+            identity.append(indicator);
+          }
+          content.append(identity); cell.append(content);
         } else cell.textContent = value;
         row.append(cell);
       }
@@ -44,9 +54,11 @@ export function setupLeaderboard({ document, onVisibility = () => {} }) {
   }
   return {
     session(user) {
-      uid = user?.uid || null; rows = [];
+      uid = user?.uid || null; developer = user?.developer === true; rows = []; presence = null;
+      $('leaderboard-body').replaceChildren();
       $('leaderboard-status').textContent = uid ? '排行榜載入中…' : '登入 Google 帳號後即可查看排行榜。'; draw();
     },
+    presence(next) { presence = developer ? next : null; draw(); },
     update(next, error = '') {
       if (next) { rows = next; draw(); }
       $('leaderboard-status').textContent = error || (rows.length ? `前 ${rows.length} 位玩家 · 同分並列，後續名次跳號 · 0 分也列入排名` : '目前還沒有玩家紀錄。');

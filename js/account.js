@@ -1,12 +1,12 @@
-import { firebaseConfig } from './firebase-config.js?v=190fd742022dc128';
-import { readAccount, isDeveloper } from './account-state.js?v=190fd742022dc128';
-import { rankLeaderboard } from './leaderboard.js?v=190fd742022dc128';
-import { needsAccountOpen } from './account-loading.js?v=190fd742022dc128';
-import { createCooldownGate } from './cooldown-gate.js?v=190fd742022dc128';
-import { createCommandConfirmation } from './command-confirmation.js?v=190fd742022dc128';
-import { createPresence } from './presence.js?v=190fd742022dc128';
+import { firebaseConfig } from './firebase-config.js?v=c72bc2752e0cd61c';
+import { readAccount, isDeveloper } from './account-state.js?v=c72bc2752e0cd61c';
+import { rankLeaderboard } from './leaderboard.js?v=c72bc2752e0cd61c';
+import { needsAccountOpen } from './account-loading.js?v=c72bc2752e0cd61c';
+import { createCooldownGate } from './cooldown-gate.js?v=c72bc2752e0cd61c';
+import { createCommandConfirmation } from './command-confirmation.js?v=c72bc2752e0cd61c';
+import { createPresence } from './presence.js?v=c72bc2752e0cd61c';
 
-export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
+export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
   const [appSdk, authSdk, dbSdk] = await Promise.all(
     ['firebase-app.js', 'firebase-auth.js', 'firebase-database.js'].map(file => import(sdk + file)));
@@ -19,15 +19,23 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   let moderation = null, presence = null;
   const cooldown = createCooldownGate();
   const confirmation = createCommandConfirmation();
-  let leaderboardRequested = false;
+  let leaderboardRequested = false, stopLeaderboardPresence = null, leaderboardGeneration = 0;
   function watchLeaderboard(visible) {
     leaderboardRequested = visible;
+    const watch = ++leaderboardGeneration;
     stopLeaderboard?.(); stopLeaderboard = null;
+    stopLeaderboardPresence?.(); stopLeaderboardPresence = null;
+    onLeaderboardPresence(null);
     if (!visible || !currentUser || revision < 0) return;
     const session = generation;
     stopLeaderboard = dbSdk.onValue(dbSdk.query(dbSdk.ref(db, 'leaderboard'), dbSdk.orderByChild('credits'), dbSdk.limitToLast(100)), snapshot => {
-      if (session === generation) onLeaderboard(rankLeaderboard(snapshot.val()));
-    }, () => { if (session === generation) onLeaderboard(null, '排行榜暫時無法載入，請關閉後重開再試。'); });
+      if (session === generation && watch === leaderboardGeneration) onLeaderboard(rankLeaderboard(snapshot.val()));
+    }, () => { if (session === generation && watch === leaderboardGeneration) onLeaderboard(null, '排行榜暫時無法載入，請關閉後重開再試。'); });
+    if (isDeveloper(currentUser)) {
+      stopLeaderboardPresence = dbSdk.onValue(dbSdk.ref(db, 'presence'), snapshot => {
+        if (session === generation && watch === leaderboardGeneration && connected) onLeaderboardPresence(snapshot.val() || {});
+      }, () => { if (session === generation && watch === leaderboardGeneration) onLeaderboardPresence(null); });
+    }
   }
   dbSdk.onValue(dbSdk.ref(db, '.info/serverTimeOffset'), snapshot => {
     cooldown.clockOffset(snapshot.val());
@@ -45,6 +53,8 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   }
   dbSdk.onValue(dbSdk.ref(db, '.info/connected'), snapshot => {
     connected = snapshot.val() === true; onConnection(connected && enabled);
+    if (!connected) onLeaderboardPresence(null);
+    else if (leaderboardRequested && currentUser && revision >= 0) watchLeaderboard(true);
   });
   dbSdk.onValue(dbSdk.ref(db, 'serviceStatus'), snapshot => {
     updateService(snapshot.val());
@@ -76,6 +86,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   authSdk.onAuthStateChanged(auth, async user => {
     const session = ++generation;
     presence?.close(); presence = null; moderation = null;
+    ++leaderboardGeneration; stopLeaderboardPresence?.(); stopLeaderboardPresence = null; onLeaderboardPresence(null);
     stopWatching?.(); stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
     cooldown.reset(); confirmation.reset();
     updateService(serviceStatus);

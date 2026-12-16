@@ -1,7 +1,7 @@
-import { connectAccount } from './account.js?v=190fd742022dc128';
-import { createAnnouncement } from './announcement.js?v=190fd742022dc128';
-import { setupLeaderboard } from './leaderboard-ui.js?v=190fd742022dc128';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=190fd742022dc128';
+import { connectAccount } from './account.js?v=c72bc2752e0cd61c';
+import { createAnnouncement } from './announcement.js?v=c72bc2752e0cd61c';
+import { setupLeaderboard } from './leaderboard-ui.js?v=c72bc2752e0cd61c';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=c72bc2752e0cd61c';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
@@ -83,6 +83,7 @@ export async function bootAccountUI(callbacks) {
       onClock: callbacks.onClock,
       onService(status) { announcement.update(status); callbacks.onService?.(status); },
       onLeaderboard: (rows, error) => leaderboard.update(rows, error),
+      onLeaderboardPresence: value => leaderboard.presence(value),
       onConnection(online) {
         $('connection').textContent = online ? '雲端已連線' : '離線，暫停遊戲';
         callbacks.onConnection(online);
