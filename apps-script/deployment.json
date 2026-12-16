@@ -1,6 +1,12 @@
 {
-  "version": 5,
-  "adminSourceCommit": "9445f2c330b20c3ded4ab7d500a116de7d6d9b5f",
+  "version": 6,
+  "adminSourceCommit": "9ac35bd11713c6c70676c51400ef362c79905485",
+  "smallSymbolPayouts": {
+    "sourceCommit": "9ac35bd11713c6c70676c51400ef362c79905485",
+    "points": [50, 20, 15, 10, 10, 10, 5, 5],
+    "runtimeVerifiedAt": 1797381306235,
+    "preservesExistingBonus": true
+  },
   "dailyCheckIn": {
     "sourceCommit": "9445f2c330b20c3ded4ab7d500a116de7d6d9b5f",
     "enabledOn": "2026-12-16T07:26:27+08:00",
