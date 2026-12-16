@@ -244,7 +244,7 @@ class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new GameError(code, message); };
-const specs = { open: [], checkIn: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+const specs = { open: [], checkIn: [], gift: ['recipientUid', 'amount'], findPlayers: ['query', 'offset'], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 function identityFromAuth(auth) {
   if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
     fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
@@ -260,6 +260,8 @@ function validateCommand(command) {
       !args || typeof args !== 'object' || Array.isArray(args) ||
       Object.keys(args).length !== specs[action].length || Object.keys(args).some(key => !specs[action].includes(key))) fail('invalid-argument', '操作參數不正確。');
   if (action !== 'open' && (!Number.isSafeInteger(revision) || revision < 0)) fail('invalid-argument', '缺少存檔版本。');
+  if (action === 'gift' && (typeof args.recipientUid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(args.recipientUid) || !Number.isSafeInteger(args.amount) || args.amount < 50 || args.amount % 50 !== 0)) fail('invalid-argument', '贈送分數須為 50 的倍數，並選擇有效玩家。');
+  if (action === 'findPlayers' && (typeof args.query !== 'string' || args.query.length > 40 || !Number.isSafeInteger(args.offset) || args.offset < 0 || args.offset > 100000 || args.offset % 20 !== 0)) fail('invalid-argument', '搜尋條件不正確。');
   if (action === 'bet' && (!Number.isInteger(args.index) || args.index < 0 || args.index > 7)) fail('invalid-argument', '押注圖案錯誤。');
   if (['spinSelection', 'playSelection'].includes(action) && (!Array.isArray(args.bets) || args.bets.length !== 8 || !args.bets.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) fail('invalid-argument', '押注次數錯誤。');
   if (action === 'guess' && !['big', 'small'].includes(args.choice)) fail('invalid-argument', '請選擇大或小。');
@@ -269,6 +271,7 @@ function validateCommand(command) {
 }
 function applyCommand(current, command, user, { now = Date.now(), draw, roundId } = {}) {
   validateCommand(command);
+  if (['gift', 'findPlayers'].includes(command.action)) fail('invalid-argument', '此操作必須由專用後端處理。');
   const { action, args, requestId } = command;
   const fingerprint = JSON.stringify([action, args, command.revision ?? null]);
   if (current === null && action !== 'open') fail('failed-precondition', '請先登入建立存檔。');
@@ -355,12 +358,80 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   if (!restoreState(game) || !Number.isSafeInteger(game.credits + game.bonus)) fail('out-of-range', '分數超過精確計算範圍。');
   const revision = current === null ? 0 : original.revision + 1;
   const receipts = Object.fromEntries(Object.entries(oldEngine?.receipts || {}).sort((a, b) => a[1].revision - b[1].revision).slice(-31));
-  receipts[requestId] = { fingerprint, result, revision };
+  receipts[requestId] = { fingerprint, result, revision, giftRevision: oldEngine?.giftRevision || 0 };
   const event = { requestId, action, at: now, revision, before,
     after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
-  const engine = { version: 2, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
+  const engine = { version: 2, giftRevision: oldEngine?.giftRevision || 0, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
   return { record: { ...original, revision, game, engine, ...(checkIn ? { dailyCheckIn: checkIn } : {}) }, result, duplicate: false, receiptRevision: revision };
+}
+
+// server/gifts.js
+
+const giftFail = (code, message) => { throw new GameError(code, message); };
+function publicPlayer(uid, profile = {}) {
+  profile ||= {};
+  const name = String(profile.name || '').trim().slice(0, 40);
+  const photoURL = String(profile.photoURL || '').slice(0, 2048);
+  return { uid, name: name && !name.includes('@') ? name : '玩家',
+    photoURL: /^https:\/\/[a-zA-Z0-9.-]+\.(googleusercontent|ggpht)\.com\//.test(photoURL) ? photoURL : '' };
+}
+function searchGiftPlayers(profiles, query, offset, ownUid) {
+  const term = query.normalize('NFKC').trim().toLowerCase();
+  const matches = profiles.filter(p => p.uid !== ownUid &&
+    (!term || p.name.normalize('NFKC').toLowerCase().includes(term) || p.uid.toLowerCase().includes(term)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant') || a.uid.localeCompare(b.uid));
+  return { players: matches.slice(offset, offset + 20), hasMore: matches.length > offset + 20, offset };
+}
+function withGiftReceipt(record, receipt) {
+  const recent = Object.entries(record.giftReceipts || {}).sort((a, b) => a[1].revision - b[1].revision).slice(-19);
+  return { ...Object.fromEntries(recent), [receipt.id]: receipt };
+}
+// Runs under the same ScriptLock as ALL game writes. The caller commits both
+// accounts, both rankings, both audits and the permanent ledger in ONE PATCH.
+function planGift(sender, receiver, command, user, recipientProfile, ledger, now) {
+  validateCommand(command);
+  if (command.action !== 'gift') giftFail('invalid-argument', '贈送操作錯誤。');
+  const fingerprint = JSON.stringify([command.action, command.args, command.revision]);
+  if (ledger) {
+    if (ledger.fingerprint !== fingerprint || ledger.senderUid !== user.uid) giftFail('already-exists', '同一操作編號不能更改內容。');
+    readAccount(sender);
+    return { duplicate: true, sender, result: ledger.result, receiptRevision: ledger.senderRevision };
+  }
+  if (isDeveloper(user)) giftFail('failed-precondition', '開發者自動補分帳號僅能接收，不能贈送分數。');
+  const { recipientUid, amount } = command.args;
+  if (recipientUid === user.uid) giftFail('invalid-argument', '不能贈送給自己。');
+  if (!sender || sender.engine?.version !== 2 || !receiver || receiver.engine?.version !== 2) giftFail('failed-precondition', '雙方須先登入遊戲建立安全存檔。');
+  if (sender.engine.receipts?.[command.requestId]) giftFail('already-exists', '操作編號已使用，請重新操作。');
+  const from = readAccount(sender), to = readAccount(receiver);
+  if (sender.revision !== command.revision) giftFail('aborted', '積分已變更，請核對最新積分再確認贈送。');
+  if (now - sender.engine.lastActionAt < 100) giftFail('resource-exhausted', '操作太快，請稍後重試。');
+  if (now < sender.engine.lockedUntil || from.pending || from.bonus || from.reservedBet || from.bets.some(Boolean)) giftFail('failed-precondition', '請先完成本局、收分或清除押注，再贈送。');
+  if (amount > from.credits) giftFail('failed-precondition', '可用分數不足，請調整贈送分數。');
+  const senderRevision = sender.revision + 1, receiverRevision = receiver.revision + 1;
+  const incoming = (receiver.engine.giftRevision || 0) + 1;
+  if (![senderRevision, receiverRevision, incoming, to.credits + amount + to.bonus + to.reservedBet].every(Number.isSafeInteger)) giftFail('out-of-range', '分數已達安全計分上限。');
+  const source = publicPlayer(user.uid, { name: user.displayName });
+  const target = publicPlayer(recipientUid, recipientProfile);
+  const id = `gift:${user.uid}:${command.requestId}`;
+  const common = { id, amount, at: now, senderUid: user.uid, senderName: source.name, recipientUid, recipientName: target.name };
+  const sent = { ...common, direction: 'sent', beforeCredits: from.credits, afterCredits: from.credits - amount, revision: senderRevision };
+  const received = { ...common, direction: 'received', beforeCredits: to.credits, afterCredits: to.credits + amount, revision: receiverRevision };
+  const result = { kind: 'gift', ...sent };
+  const receipts = Object.fromEntries(Object.entries(sender.engine.receipts || {}).sort((a,b) => a[1].revision-b[1].revision).slice(-31));
+  receipts[command.requestId] = { fingerprint, result, revision: senderRevision, giftRevision: sender.engine.giftRevision || 0 };
+  const sentEvent = { action: 'gift-send', requestId: command.requestId, at: now, revision: senderRevision,
+    before: { credits: from.credits, bonus: from.bonus, reservedBet: from.reservedBet },
+    after: { credits: sent.afterCredits, bonus: from.bonus, reservedBet: from.reservedBet }, result };
+  const receivedEvent = { action: 'gift-receive', requestId: command.requestId, at: now, revision: receiverRevision,
+    before: { credits: to.credits, bonus: to.bonus, reservedBet: to.reservedBet },
+    after: { credits: received.afterCredits, bonus: to.bonus, reservedBet: to.reservedBet }, result: received };
+  const senderRecord = { ...sender, revision: senderRevision, game: { ...sender.game, credits: sent.afterCredits },
+    giftReceipts: withGiftReceipt(sender, sent), engine: { ...sender.engine, receipts, lastActionAt: now, lastEvent: sentEvent } };
+  const receiverRecord = { ...receiver, revision: receiverRevision, game: { ...receiver.game, credits: received.afterCredits },
+    giftReceipts: withGiftReceipt(receiver, received), engine: { ...receiver.engine, giftRevision: incoming } };
+  return { duplicate: false, sender: senderRecord, receiver: receiverRecord, result, sentEvent, receivedEvent,
+    receiptRevision: senderRevision, ledger: { ...common, fingerprint, senderRevision, receiverRevision, result } };
 }
 
 // server/reopening-reward.js
@@ -474,6 +545,31 @@ function rankingEntry(user, record) {
   const photoURL = /^https:\/\/[a-zA-Z0-9.-]+\.(googleusercontent|ggpht)\.com\//.test(user.photoURL || '') ? user.photoURL : '';
   return { name: name && !name.includes('@') ? name : '玩家', photoURL, country: '', credits: record.game.credits, revision: record.revision };
 }
+function onlyGiftRevisions(record, receiptRevision, giftRevision) {
+  return record.revision > receiptRevision && record.revision - receiptRevision === (record.engine.giftRevision || 0) - (giftRevision || 0);
+}
+function giftSearchDirectory() {
+  const cache = CacheService.getScriptCache();
+  // Cache public profiles only, never tokens, balances or private game records.
+  // Small chunks stay within Apps Script's per-entry cache limit.
+  try {
+    const manifest = JSON.parse(cache.get('gift-directory') || 'null');
+    if (manifest) {
+      const keys = Array.from({ length: manifest.count }, (_, i) => `gift-directory:${manifest.id}:${i}`);
+      const chunks = cache.getAll(keys);
+      if (keys.every(k => chunks[k])) return keys.flatMap(k => JSON.parse(chunks[k]));
+    }
+  } catch { /* Eviction is normal: reload from the authoritative directory. */ }
+  const profiles = Object.entries(databaseRequest('/leaderboard') || {})
+    .filter(([uid]) => /^[A-Za-z0-9_-]{1,128}$/.test(uid)).map(([uid, row]) => publicPlayer(uid, row));
+  try {
+    const id = Utilities.getUuid(), values = {}, count = Math.ceil(profiles.length / 25);
+    for (let i = 0; i < count; i++) values[`gift-directory:${id}:${i}`] = JSON.stringify(profiles.slice(i * 25, i * 25 + 25));
+    if (count) cache.putAll(values, 60);
+    cache.put('gift-directory', JSON.stringify({ id, count }), 60);
+  } catch { /* Search still works if cache capacity is unavailable. */ }
+  return profiles;
+}
 function doPost(event) {
   let lock;
   try {
@@ -488,13 +584,45 @@ function doPost(event) {
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
     if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
+    if (['gift', 'findPlayers'].includes(command.action) && status?.giftsEnabled !== true) throw new GameError('unavailable', '贈送功能尚未開放，請稍後再試。');
     const properties = PropertiesService.getScriptProperties();
     const day = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
     const usage = JSON.parse(properties.getProperty('DAILY_USAGE') || '{}');
     const used = usage.day === day ? usage.count : 0;
-    if (used >= MAX_ACTIONS_PER_DAY) throw new GameError('resource-exhausted', '今日免費服務額度已達上限，明日再試；餘額已保留。');
-    properties.setProperty('DAILY_USAGE', JSON.stringify({ day, count: used + 1 }));
+    const cost = command.action === 'gift' ? 3 : 1;
+    if (used + cost > MAX_ACTIONS_PER_DAY) throw new GameError('resource-exhausted', '今日免費服務額度已達上限，明日再試；積分已保留。');
+    properties.setProperty('DAILY_USAGE', JSON.stringify({ day, count: used + cost }));
     const current = databaseRequest('/players/' + user.uid);
+    if (command.action === 'findPlayers') {
+      readAccount(current);
+      const cache = CacheService.getScriptCache(), key = 'gift-search:' + user.uid;
+      const last = Number(cache.get(key) || 0);
+      if (Date.now() - last < 700) throw new GameError('resource-exhausted', '搜尋太快，請稍候再試。');
+      cache.put(key, String(Date.now()), 10);
+      return backendJson({ ok: true, data: searchGiftPlayers(giftSearchDirectory(), command.args.query, command.args.offset, user.uid) });
+    }
+    if (command.action === 'gift') {
+      const { recipientUid } = command.args;
+      const ledger = databaseRequest('/giftTransfers/' + user.uid + '/' + command.requestId);
+      const receiver = ledger ? null : databaseRequest('/players/' + recipientUid);
+      const recipientRanking = ledger ? null : databaseRequest('/leaderboard/' + recipientUid);
+      const gift = planGift(current, receiver, command, user, recipientRanking, ledger, Date.now());
+      if (!gift.duplicate) {
+        const updates = {};
+        updates['players/' + user.uid] = gift.sender;
+        updates['players/' + recipientUid] = gift.receiver;
+        updates['leaderboard/' + user.uid] = rankingEntry(user, gift.sender);
+        updates['leaderboard/' + recipientUid] = { ...(recipientRanking || publicPlayer(recipientUid)), credits: gift.receiver.game.credits, revision: gift.receiver.revision };
+        updates['auditEvents/' + user.uid + '/' + gift.result.id] = gift.sentEvent;
+        updates['auditEvents/' + recipientUid + '/' + gift.result.id] = gift.receivedEvent;
+        updates['giftTransfers/' + user.uid + '/' + command.requestId] = gift.ledger;
+        databaseRequest('/', 'patch', updates);
+      }
+      const record = gift.sender, receipt = record.engine.receipts?.[command.requestId];
+      return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision, readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
+        result: gift.result, duplicate: gift.duplicate, receiptRevision: gift.receiptRevision,
+        onlyIncomingGifts: onlyGiftRevisions(record, gift.receiptRevision, receipt?.giftRevision) } });
+    }
     const applied = applyCommand(current, command, user, {
       now: Date.now(), draw: serverRandom(command.action === 'guess' ? 10 : 24), roundId: Utilities.getUuid(),
     });
@@ -509,7 +637,8 @@ function doPost(event) {
     }
     return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision,
       readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
-      result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision } });
+      result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
+      onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
     const known = error instanceof GameError;
     return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
@@ -573,6 +702,19 @@ function enableDailyCheckIn() {
   } finally { lock.releaseLock(); }
 }
 
+function enableGifts() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
+  try {
+    const runtime = databaseRequest('/backendChecks/latestRuntime');
+    if (runtime?.passed !== true || runtime.syntheticOnly !== true || !runtime.checks?.includes('gifts') || Date.now() - runtime.at > 86400000) throw new Error('請先完成贈送隔離驗收。');
+    const status = databaseRequest('/serviceStatus');
+    if (status?.gameEnabled !== true) throw new Error('遊戲仍在維護中。');
+    databaseRequest('/serviceStatus', 'put', { ...status, giftsEnabled: true });
+    console.log(JSON.stringify({ giftsEnabled: databaseRequest('/serviceStatus')?.giftsEnabled === true, unit: 50 }));
+  } finally { lock.releaseLock(); }
+}
+
 // server/runtime-smoke.js
 // Editor-only smoke test. Never touches players, leaderboard or auditEvents.
 // Uses synthetic records under an administrator-only diagnostic path.
@@ -632,7 +774,19 @@ function verifyBackendRuntime() {
     now += RUN_MS;
     check(act('collect').amount === payout * 2 && record.game.credits === beforeCredits - 10 + payout * 2, 'small symbol collection');
   }
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts'], syntheticOnly: true };
+  const other = applyCommand(null, { action: 'open', args: {}, requestId: 'runtime_other_open_0001' }, user, { now }).record;
+  const giftCommand = { action: 'gift', args: { recipientUid: 'synthetic-recipient', amount: 150 }, revision: record.revision, requestId: 'runtime_gift_request_0001' };
+  const gift = planGift(record, other, giftCommand, user, { name: '隔離收件者' }, null, now + 200);
+  const giftUpdates = {};
+  for (const [key, value] of Object.entries({ giftSender: gift.sender, giftReceiver: gift.receiver,
+    giftSenderRanking: rankingEntry(user, gift.sender), giftReceiverRanking: rankingEntry(user, gift.receiver),
+    giftSentAudit: gift.sentEvent, giftReceivedAudit: gift.receivedEvent, giftLedger: gift.ledger })) giftUpdates[root + '/' + key] = value;
+  databaseRequest('/', 'patch', giftUpdates);
+  const savedGift = databaseRequest('/' + root);
+  check(savedGift.giftSender.game.credits + savedGift.giftReceiver.game.credits === record.game.credits + 500, 'gift conservation');
+  check(savedGift.giftReceiver.game.credits === 650 && savedGift.giftReceivedAudit.result.amount === 150, 'gift receipt');
+  check(planGift(savedGift.giftSender, null, giftCommand, user, null, savedGift.giftLedger, now + 400).duplicate, 'gift permanent replay');
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

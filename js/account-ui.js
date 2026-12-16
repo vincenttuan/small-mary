@@ -1,4 +1,4 @@
-import { connectAccount } from './account.js?v=avatar1';
+import { connectAccount } from './account.js?v=gifts1';
 import { createAnnouncement } from './announcement.js?v=daily1';
 import { setupLeaderboard } from './leaderboard-ui.js?v=fast4';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
@@ -71,6 +71,7 @@ export async function bootAccountUI(callbacks) {
       onState: callbacks.onState,
       onRewards: callbacks.onRewards,
       onDaily: callbacks.onDaily,
+      onGifts: callbacks.onGifts,
       onClock: callbacks.onClock,
       onService(status) { announcement.update(status); callbacks.onService?.(status); },
       onLeaderboard: (rows, error) => leaderboard.update(rows, error),

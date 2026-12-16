@@ -1,6 +1,14 @@
 import { dailyReceipt } from './daily-check-in.js?v=daily1';
 const CAMPAIGN = 'reopening-20261216';
 
+export function incomingGift(receipt, uid) {
+  if (!receipt || receipt.direction !== 'received' || receipt.recipientUid !== uid ||
+      typeof receipt.id !== 'string' || !receipt.id.startsWith('gift:') || typeof receipt.senderName !== 'string' ||
+      ![receipt.amount, receipt.beforeCredits, receipt.afterCredits, receipt.at, receipt.revision].every(n => Number.isSafeInteger(n) && n >= 0) ||
+      receipt.amount < 50 || receipt.amount % 50 || receipt.afterCredits !== receipt.beforeCredits + receipt.amount) return null;
+  return { ...receipt, kind: 'gift' };
+}
+
 export function reopeningNotice(rewards) {
   const r = rewards?.[CAMPAIGN];
   if (!r || r.id !== CAMPAIGN || r.amount !== 200 ||
@@ -31,6 +39,7 @@ export function createRewardNotice({ document, storage, celebrate = () => {}, re
     },
     update(rewards) { enqueue(reopeningNotice(rewards)); },
     daily(receipt) { enqueue(dailyReceipt(receipt)); },
+    gifts(receipts) { for (const receipt of Object.values(receipts || {})) enqueue(incomingGift(receipt, uid)); },
     flush({ ready, currentCredits }) {
       if (!ready || !uid || dialog.open || closing) return;
       pending = null;
@@ -45,12 +54,12 @@ export function createRewardNotice({ document, storage, celebrate = () => {}, re
       const key = `small-mary:reward-seen:${uid}:${pending.id}`;
       shown.add(key);
       try { storage?.setItem(key, 'true'); } catch {}
-      const daily = pending.amount === 150;
-      $('reward-title').textContent = daily ? '每日打卡成功！' : '遊戲重新開放！';
-      $('reward-description').textContent = daily ? '今天的 150 點已加入你的帳號，明天再來！' : '感謝你的耐心等待，已為你的帳號補發 200 點。';
+      const gift = pending.kind === 'gift', daily = !gift && pending.amount === 150;
+      $('reward-title').textContent = gift ? '收到朋友的贈分！' : daily ? '每日打卡成功！' : '遊戲重新開放！';
+      $('reward-description').textContent = gift ? `${pending.senderName} 送給你 ${pending.amount} 分，已加入帳號！` : daily ? '今天的 150 點已加入你的帳號，明天再來！' : '感謝你的耐心等待，已為你的帳號補發 200 點。';
       $('reward-plus').textContent = `＋${pending.amount}`;
-      $('reward-label').textContent = daily ? '打卡時 Credits' : '補發時 Credits';
-      $('reward-note').textContent = daily ? `${pending.day} · 每天限領一次 · 台灣時間 00:00 換日` : '200 點已入帳，每個既有帳號限補發一次。';
+      $('reward-label').textContent = gift ? '入帳時 Credits' : daily ? '打卡時 Credits' : '補發時 Credits';
+      $('reward-note').textContent = gift ? '分數已自動入帳，無須再次領取。可在贈送視窗查看紀錄。' : daily ? `${pending.day} · 每天限領一次 · 台灣時間 00:00 換日` : '200 點已入帳，每個既有帳號限補發一次。';
       $('reward-close').textContent = '繼續遊戲';
       $('reward-before').textContent = pending.beforeCredits.toLocaleString('en-US');
       $('reward-count').textContent = pending.beforeCredits.toLocaleString('en-US');

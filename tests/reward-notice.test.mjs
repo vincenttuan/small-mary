@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRewardNotice, reopeningNotice } from '../js/reward-notice.js';
+import { createRewardNotice, reopeningNotice, incomingGift } from '../js/reward-notice.js';
 const id = 'reopening-20261216';
 const rewards = { [id]: { id, amount: 200, beforeCredits: 300, afterCredits: 500, at: 1000, revision: 2 } };
 function fixture(storage = new Map(), reducedMotion = false) {
@@ -67,4 +67,16 @@ test('missing or malformed reward receipts do not show a grant', () => {
   for (const r of [null, {}, { ...rewards[id], amount: 999 }, { ...rewards[id], afterCredits: 999 }, { ...rewards[id], revision: -1 }]) {
     assert.equal(reopeningNotice({ [id]: r }), null);
   }
+});
+
+test('incoming gifts animate once, including 150, and never masquerade as daily claims', () => {
+  const f=fixture(); f.notice.session('receiver');
+  const receipt={id:'gift:sender:request',direction:'received',recipientUid:'receiver',senderName:'朋友',amount:150,beforeCredits:500,afterCredits:650,at:1000,revision:1};
+  f.notice.gifts({one:receipt}); f.notice.flush({ready:true,currentCredits:650});
+  assert.equal(f.el('reward-title').textContent,'收到朋友的贈分！');
+  assert.match(f.el('reward-description').textContent,/朋友/);
+  f.tick(0); f.tick(1200); assert.equal(f.el('reward-count').textContent,'650');
+  f.el('reward-close').click(); f.notice.gifts({one:receipt}); f.notice.flush({ready:true,currentCredits:650});
+  assert.equal(f.el('reward-dialog').open,false);
+  for(const patch of [{amount:51},{afterCredits:900},{direction:'sent'},{recipientUid:'another'}]) assert.equal(incomingGift({...receipt,...patch},'receiver'),null);
 });

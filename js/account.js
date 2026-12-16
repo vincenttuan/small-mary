@@ -3,9 +3,9 @@ import { readAccount, isDeveloper } from './account-state.js?v=retro27';
 import { rankLeaderboard } from './leaderboard.js?v=retro28';
 import { needsAccountOpen } from './account-loading.js?v=fast1';
 import { createCooldownGate } from './cooldown-gate.js?v=fast1';
-import { createCommandConfirmation } from './command-confirmation.js?v=fast1';
+import { createCommandConfirmation } from './command-confirmation.js?v=gifts1';
 
-export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onRewards = () => {}, onDaily = () => {}, onClock = () => {}, onService = () => {} }) {
+export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
   const [appSdk, authSdk, dbSdk] = await Promise.all(
     ['firebase-app.js', 'firebase-auth.js', 'firebase-database.js'].map(file => import(sdk + file)));
@@ -98,6 +98,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       cooldown.reply(opened);
       onRewards(saved?.rewards);
       onDaily(saved?.dailyCheckIn);
+      onGifts(saved?.giftReceipts);
       revision = opened.revision; onState(opened.state, revision);
       stopWatching = dbSdk.onValue(dbSdk.ref(db, `players/${user.uid}`), snapshot => {
         if (session !== generation) return;
@@ -107,6 +108,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
           confirmation.observe(record);
           onRewards(record.rewards);
           onDaily(record.dailyCheckIn);
+          onGifts(record.giftReceipts);
           onState(readAccount(record), record.revision);
         } catch (error) { onError(error); }
       }, error => { if (session === generation) onError(error); });
@@ -120,6 +122,13 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       return authSdk.signInWithPopup(auth, provider);
     },
     logout: () => authSdk.signOut(auth),
+    async searchPlayers(query, offset = 0) {
+      if (!currentUser || revision < 0 || !connected || !enabled) throw new Error('請先登入並保持連線。');
+      const session = generation;
+      const data = await execute({ action: 'findPlayers', args: { query, offset }, revision, requestId: crypto.randomUUID() }, () => false);
+      if (session !== generation) throw new Error('帳號已變更。');
+      return data;
+    },
     async change(action, args = {}) {
       if (!currentUser || revision < 0) throw new Error('請先登入 Google 帳號。');
       if (!connected || !enabled) throw new Error('目前暫停遊戲，請稍後重試。');
@@ -142,7 +151,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         cooldown.reply(response);
         if (pendingRequest === request) pendingRequest = null;
         revision = Math.max(revision, response.revision);
-        if (response.receiptRevision !== response.revision) {
+        if (response.receiptRevision !== response.revision && !response.onlyIncomingGifts) {
           onState(response.state, response.revision);
           throw new Error('先前操作已完成，已同步最新餘額，請重新選擇操作。');
         }

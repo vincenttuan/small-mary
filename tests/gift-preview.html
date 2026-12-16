@@ -1,0 +1,47 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>贈送介面隔離預覽</title><link rel="stylesheet" href="../css/player.css?v=gifts1"></head><body><main class="app-shell"><p>隔離預覽：合成玩家，不登入、不連線、不轉移真實分數。</p><div class="machine" style="aspect-ratio:336/506"><img src="../assets/images/Background05.jpg" alt="復古機台" style="width:100%"><button id="gift-open" class="gift-open" type="button">🎁 贈送分數</button></div><p><button id="preview-incoming">預覽收到 150 分</button></p>  <dialog id="gift-dialog" class="gift-dialog" aria-labelledby="gift-title">
+    <div class="dialog-heading"><div><span class="eyebrow">SHARE THE GOOD LUCK</span><h2 id="gift-title">🎁 贈送分數</h2></div><button id="gift-close" type="button" aria-label="關閉贈送視窗">✕</button></div>
+    <div class="dialog-body">
+      <p id="gift-progress" class="gift-progress"></p>
+      <p id="gift-balance"></p><p id="gift-restriction" class="gift-restriction" role="status"></p>
+      <div id="gift-recipient" class="gift-recipient" hidden><strong id="gift-recipient-name"></strong><small id="gift-recipient-id"></small></div>
+      <section id="gift-search-step">
+        <label for="gift-query">搜尋玩家名稱或玩家編號</label>
+        <div class="gift-search-box"><input id="gift-query" type="search" maxlength="40" placeholder="輸入關鍵字找朋友" autocomplete="off"><button id="gift-search-button" type="button">搜尋</button></div>
+        <div id="gift-results" class="gift-results" aria-label="搜尋到的玩家"></div>
+        <button id="gift-more" type="button" hidden>顯示更多玩家</button>
+      </section>
+      <section id="gift-amount-step" hidden>
+        <label for="gift-amount">要送多少分？每次以 50 分為單位</label>
+        <div class="gift-amount-control"><button id="gift-minus" type="button" aria-label="減少 50 分">−50</button><input id="gift-amount" type="number" min="50" step="50" value="50" inputmode="numeric"><button id="gift-plus" type="button" aria-label="增加 50 分">＋50</button></div>
+        <div class="gift-quick"><button id="gift-quick-50" type="button">50</button><button id="gift-quick-100" type="button">100</button><button id="gift-quick-200" type="button">200</button><button id="gift-quick-all" type="button">全部可送</button></div>
+        <p id="gift-after" role="status"></p><p class="gift-note">不足 50 分的尾數會保留；Bonus 請先按 Score 收分。</p>
+        <div class="gift-buttons"><button id="gift-back-search" type="button">重選朋友</button><button id="gift-next" class="gift-primary" type="button">下一步確認</button></div>
+      </section>
+      <section id="gift-confirm-step" hidden><h3>確認收件者與分數</h3><p id="gift-confirm-summary"></p><p class="gift-note">分數會從你的帳號轉給對方，送出後無法自行取消。</p><div class="gift-buttons"><button id="gift-back-amount" type="button">返回修改</button><button id="gift-confirm-send" class="gift-primary" type="button">確認贈送</button></div></section>
+      <section id="gift-success-step" hidden><div id="gift-success-number" class="gift-success-number"></div><h3>心意已送達！</h3><p id="gift-success-text"></p><button id="gift-done" class="gift-primary" type="button">完成</button></section>
+      <p id="gift-status" role="status" aria-live="polite"></p>
+      <details class="gift-history"><summary>最近 20 筆贈送／收取紀錄</summary><ol id="gift-history"></ol></details>
+    </div>
+  </dialog>  <dialog id="reward-dialog" class="reward-dialog" aria-labelledby="reward-title" aria-describedby="reward-description">
+    <div class="reward-stars" aria-hidden="true">★ ★ ★</div>
+    <p class="reward-eyebrow">WELCOME BACK</p>
+    <h2 id="reward-title">遊戲重新開放！</h2>
+    <p id="reward-description">感謝你的耐心等待<br>已為你的帳號補發 <strong>200 點</strong></p>
+    <div id="reward-plus" class="reward-plus" aria-hidden="true">＋200</div>
+    <p id="reward-label" class="reward-label">補發時 Credits</p>
+    <div class="reward-balance"><span id="reward-before">0</span><span aria-hidden="true">→</span><strong id="reward-count">0</strong></div>
+    <p class="reward-current">目前 Credits：<strong id="reward-current">0</strong></p>
+    <p id="reward-note" class="reward-note">200 點已入帳，每個既有帳號限補發一次。</p>
+    <button id="reward-close" type="button" autofocus>太好了，開始遊戲！</button>
+  </dialog></main><script type="module">
+import { createGiftUI } from '../js/gift-ui.js?v=gifts1';
+import { createRewardNotice } from '../js/reward-notice.js?v=gifts1';
+let credits=525;
+const players=Array.from({length:45},(_,i)=>({uid:'synthetic-player-'+String(i).padStart(3,'0'),name:['小蘋果','復古玩家','好朋友'][i%3]+i,photoURL:''}));
+const ui=createGiftUI({document,state:()=>({ready:true,enabled:true,connected:true,busy:false,credits,canSend:credits>=50,reason:credits<50?'至少需要 50 分才能贈送。':''}),
+ search:async(query,offset)=>{const matched=players.filter(p=>p.name.includes(query)||p.uid.includes(query));return {players:matched.slice(offset,offset+20),hasMore:matched.length>offset+20,offset};},
+ send:async({recipientUid,amount})=>{const name=players.find(p=>p.uid===recipientUid).name; credits-=amount; const receipt={id:'preview',direction:'sent',amount,recipientName:name,at:Date.now()};ui.update({preview:receipt});return receipt;}});
+ui.session('synthetic-self');ui.render();
+const notice=createRewardNotice({document,storage:null}); notice.session('synthetic-self');
+document.getElementById('preview-incoming').onclick=()=>{notice.gifts({preview:{id:'gift:synthetic:preview',direction:'received',recipientUid:'synthetic-self',senderName:'好朋友',amount:150,beforeCredits:credits,afterCredits:credits+150,at:Date.now(),revision:1}});notice.flush({ready:true,currentCredits:credits+150});};
+</script></body></html>

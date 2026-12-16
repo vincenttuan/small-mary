@@ -56,7 +56,19 @@ function verifyBackendRuntime() {
     now += RUN_MS;
     check(act('collect').amount === payout * 2 && record.game.credits === beforeCredits - 10 + payout * 2, 'small symbol collection');
   }
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts'], syntheticOnly: true };
+  const other = applyCommand(null, { action: 'open', args: {}, requestId: 'runtime_other_open_0001' }, user, { now }).record;
+  const giftCommand = { action: 'gift', args: { recipientUid: 'synthetic-recipient', amount: 150 }, revision: record.revision, requestId: 'runtime_gift_request_0001' };
+  const gift = planGift(record, other, giftCommand, user, { name: '隔離收件者' }, null, now + 200);
+  const giftUpdates = {};
+  for (const [key, value] of Object.entries({ giftSender: gift.sender, giftReceiver: gift.receiver,
+    giftSenderRanking: rankingEntry(user, gift.sender), giftReceiverRanking: rankingEntry(user, gift.receiver),
+    giftSentAudit: gift.sentEvent, giftReceivedAudit: gift.receivedEvent, giftLedger: gift.ledger })) giftUpdates[root + '/' + key] = value;
+  databaseRequest('/', 'patch', giftUpdates);
+  const savedGift = databaseRequest('/' + root);
+  check(savedGift.giftSender.game.credits + savedGift.giftReceiver.game.credits === record.game.credits + 500, 'gift conservation');
+  check(savedGift.giftReceiver.game.credits === 650 && savedGift.giftReceivedAudit.result.amount === 150, 'gift receipt');
+  check(planGift(savedGift.giftSender, null, giftCommand, user, null, savedGift.giftLedger, now + 400).duplicate, 'gift permanent replay');
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

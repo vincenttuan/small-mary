@@ -47,11 +47,18 @@ try {
     await assertFails(set(ref(client, 'players/tester/dailyCheckIn'), { day: '2099-01-01', amount: 150 }));
     await assertFails(set(ref(client, 'players/tester/dailyCheckIn'), null));
     await assertFails(set(ref(client, 'serviceStatus/dailyCheckInEnabled'), true));
+    await assertFails(set(ref(client, 'serviceStatus/giftsEnabled'), true));
+    await assertFails(set(ref(client, 'players/tester/giftReceipts'), { forged: { amount: 500 } }));
+    await assertFails(set(ref(client, 'giftTransfers/tester/fake-request'), { amount: 500 }));
+    await assertFails(set(ref(client, 'giftTransfers/tester'), null));
+    await assertFails(update(ref(client), { 'players/tester/game/credits': 450, 'players/other/game/credits': 550 }));
   }
   await assertSucceeds(get(ref(db, 'players/tester')));
   await assertFails(get(ref(db, 'players/other'))); await assertFails(get(ref(guest, 'players/tester')));
   await assertFails(get(ref(db, 'auditEvents/tester'))); await assertFails(get(ref(db, 'players')));
   await assertFails(get(ref(db, 'rewardCampaigns')));
+  await assertFails(get(ref(db, 'giftTransfers')));
+  await assertFails(get(ref(db, 'players/other/giftReceipts')));
   const top = await assertSucceeds(get(query(ref(db, 'leaderboard'), orderByChild('credits'), limitToLast(100))));
   assert.equal(top.val().zero.credits, 0);
   await assertFails(get(ref(db, 'leaderboard')));

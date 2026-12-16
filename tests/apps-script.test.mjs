@@ -9,12 +9,16 @@ function fixture(email = 'tester@example.com') {
   let now = 100000, held = false, uuid = 0, failAfterWrite = false;
   const store = { serviceStatus: { gameEnabled: true }, players: {}, leaderboard: {}, auditEvents: {} };
   const properties = new Map([['DRAW_SECRET', 'test-only-secret']]);
+  const cached = new Map();
   const claims = { aud: 'small-mary-vincenttuan', iss: 'https://securetoken.google.com/small-mary-vincenttuan', sub: 'tester', exp: 9999999999, firebase: { sign_in_provider: 'google.com' } };
   const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
   const response = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
   const context = vm.createContext({ console, Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: body => ({ body, setMimeType() { return this; } }) },
     ScriptApp: { getOAuthToken: () => 'test-owner-token' },
+    CacheService: { getScriptCache: () => ({ get: key => cached.get(key) || null,
+      put: (key, value) => cached.set(key, value), getAll: keys => Object.fromEntries(keys.filter(k => cached.has(k)).map(k => [k, cached.get(k)])),
+      putAll: values => { for (const [key, value] of Object.entries(values)) cached.set(key, value); } }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) || null, setProperty: (key, value) => properties.set(key, value) }) },
     LockService: { getScriptLock: () => ({ tryLock() { if (held) return false; held = true; return true; }, hasLock: () => held, releaseLock: () => { held = false; } }) },
     Utilities: { getUuid: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0'),
@@ -38,7 +42,8 @@ function fixture(email = 'tester@example.com') {
       assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
       const updates = JSON.parse(options.payload);
       const campaign = updates['rewardCampaigns/reopening-20261216'];
-      assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : 3, 'wallet, ranking, audit and any campaign share one PATCH');
+      const gift = Object.keys(updates).some(key => key.startsWith('giftTransfers/') || key.endsWith('/giftLedger'));
+      assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : gift ? 7 : 3, 'wallet, ranking, audit and ledger share one PATCH');
       for (const [key, value] of Object.entries(updates)) {
         const parts = key.split('/'); let parent = store;
         for (const part of parts.slice(0, -1)) parent = parent[part] ||= {};
@@ -151,4 +156,33 @@ test('daily claims still require Google identity and reject client dates, amount
   f.store.serviceStatus.gameEnabled = false;
   assert.equal(f.post(command('checkIn', 0)).error.code, 'unavailable');
   assert.equal(f.store.players.tester.game.credits, 500);
+});
+
+test('gift endpoint commits seven paths atomically and lost replies never transfer twice', () => {
+  const f=fixture(); f.post(command('open')); f.advance(200);
+  f.store.players.receiver=structuredClone(f.store.players.tester);
+  f.store.leaderboard.receiver={name:'收件者',credits:500,revision:0};
+  const gift=command('gift',0,{recipientUid:'receiver',amount:150});
+  assert.equal(f.post(gift).error.code,'unavailable');
+  assert.throws(()=>f.context.enableGifts(),/隔離驗收/);
+  f.context.verifyBackendRuntime(); f.context.enableGifts();
+  f.loseReply(); assert.equal(f.post(gift).ok,false);
+  const retry=f.post(gift); assert.equal(retry.ok,true); assert.equal(retry.data.duplicate,true);
+  assert.equal(f.store.players.tester.game.credits,350); assert.equal(f.store.players.receiver.game.credits,650);
+  assert.equal(f.store.leaderboard.tester.credits,350); assert.equal(f.store.leaderboard.receiver.credits,650);
+  assert.equal(Object.keys(f.store.giftTransfers.tester).length,1);
+  assert.equal(f.store.auditEvents.receiver[retry.data.result.id].after.credits,650);
+  assert.equal(f.post(command('gift',1,{recipientUid:'receiver',amount:999})).error.code,'invalid-argument');
+  assert.equal(f.post({...gift,args:{...gift.args,amount:200}}).error.code,'already-exists');
+});
+test('gift search returns public profiles, throttles repeated searches and cannot mutate points', () => {
+  const f=fixture(); f.post(command('open')); f.store.serviceStatus.giftsEnabled=true;
+  for(let i=0;i<125;i++) f.store.leaderboard['player'+i]={name:'朋友'+i,credits:i,email:'hidden@example.com'};
+  const search=command('findPlayers',0,{query:'朋友124',offset:0});
+  const found=f.post(search); assert.equal(found.ok,true); assert.equal(found.data.players[0].uid,'player124');
+  assert.deepEqual(Object.keys(found.data.players[0]).sort(),['name','photoURL','uid']);
+  assert.equal(f.post(search).error.code,'resource-exhausted');
+  assert.equal(f.post(search,'fake.token.signature').error.code,'unauthenticated');
+  assert.equal(f.store.players.tester.game.credits,500);
+  assert.equal(f.post(command('enableGifts',0)).error.code,'invalid-argument');
 });

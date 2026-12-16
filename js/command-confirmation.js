@@ -13,7 +13,8 @@ export function createCommandConfirmation() {
         !Number.isSafeInteger(receipt.revision) || receipt.revision !== command.revision + 1 ||
         receipt.revision > record.revision) return null;
     return { state: readAccount(record), revision: record.revision,
-      result: receipt.result ?? {}, receiptRevision: receipt.revision };
+      result: receipt.result ?? {}, receiptRevision: receipt.revision,
+      onlyIncomingGifts: record.revision > receipt.revision && record.revision - receipt.revision === (record.engine.giftRevision || 0) - (receipt.giftRevision || 0) };
   }
   return {
     reset() {

@@ -17,6 +17,10 @@ assert health == {'service': 'small-mary-secure-game', 'version': 2}, health
 print(json.dumps({'check': 'health', 'passed': True, 'cors': cors}))
 command = {'action': 'open', 'args': {}, 'requestId': 'probe_readonly_00000001'}
 for name, payload, expected in [
+    ('gift-requires-auth', {'command': {**command, 'action': 'gift', 'revision': 0, 'args': {'recipientUid': 'probe-recipient', 'amount': 50}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
+    ('search-requires-auth', {'command': {**command, 'action': 'findPlayers', 'revision': 0, 'args': {'query': '', 'offset': 0}}, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
+    ('gift-invalid-amount', {'command': {**command, 'action': 'gift', 'revision': 0, 'args': {'recipientUid': 'probe-recipient', 'amount': 51}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
+    ('gift-path-injection', {'command': {**command, 'action': 'gift', 'revision': 0, 'args': {'recipientUid': '../victim', 'amount': 50}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),
     ('missing-token', {'command': command}, 'unauthenticated'),
     ('forged-token', {'command': command, 'idToken': 'fake.token.signature'}, 'unauthenticated'),
     ('injected-score', {'command': {**command, 'args': {'credits': 999999}}, 'idToken': 'fake.token.signature'}, 'invalid-argument'),

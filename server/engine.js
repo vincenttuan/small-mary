@@ -7,7 +7,7 @@ export class GameError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 const fail = (code, message) => { throw new GameError(code, message); };
-const specs = { open: [], checkIn: [], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
+const specs = { open: [], checkIn: [], gift: ['recipientUid', 'amount'], findPlayers: ['query', 'offset'], bet: ['index'], clear: [], repeat: [], spin: [], spinSelection: ['bets'], playSelection: ['bets'], continuePlay: ['id', 'step'], settle: ['id', 'step'], guess: ['choice'], collect: [], sound: ['enabled'] };
 export function identityFromAuth(auth) {
   if (!auth?.uid || auth.token?.firebase?.sign_in_provider !== 'google.com' || auth.token.email_verified !== true) {
     fail('unauthenticated', '請使用已驗證的 Google 帳號登入。');
@@ -23,6 +23,8 @@ export function validateCommand(command) {
       !args || typeof args !== 'object' || Array.isArray(args) ||
       Object.keys(args).length !== specs[action].length || Object.keys(args).some(key => !specs[action].includes(key))) fail('invalid-argument', '操作參數不正確。');
   if (action !== 'open' && (!Number.isSafeInteger(revision) || revision < 0)) fail('invalid-argument', '缺少存檔版本。');
+  if (action === 'gift' && (typeof args.recipientUid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(args.recipientUid) || !Number.isSafeInteger(args.amount) || args.amount < 50 || args.amount % 50 !== 0)) fail('invalid-argument', '贈送分數須為 50 的倍數，並選擇有效玩家。');
+  if (action === 'findPlayers' && (typeof args.query !== 'string' || args.query.length > 40 || !Number.isSafeInteger(args.offset) || args.offset < 0 || args.offset > 100000 || args.offset % 20 !== 0)) fail('invalid-argument', '搜尋條件不正確。');
   if (action === 'bet' && (!Number.isInteger(args.index) || args.index < 0 || args.index > 7)) fail('invalid-argument', '押注圖案錯誤。');
   if (['spinSelection', 'playSelection'].includes(action) && (!Array.isArray(args.bets) || args.bets.length !== 8 || !args.bets.every(n => Number.isInteger(n) && n >= 0 && n <= 99))) fail('invalid-argument', '押注次數錯誤。');
   if (action === 'guess' && !['big', 'small'].includes(args.choice)) fail('invalid-argument', '請選擇大或小。');
@@ -32,6 +34,7 @@ export function validateCommand(command) {
 }
 export function applyCommand(current, command, user, { now = Date.now(), draw, roundId } = {}) {
   validateCommand(command);
+  if (['gift', 'findPlayers'].includes(command.action)) fail('invalid-argument', '此操作必須由專用後端處理。');
   const { action, args, requestId } = command;
   const fingerprint = JSON.stringify([action, args, command.revision ?? null]);
   if (current === null && action !== 'open') fail('failed-precondition', '請先登入建立存檔。');
@@ -118,10 +121,10 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
   if (!restoreState(game) || !Number.isSafeInteger(game.credits + game.bonus)) fail('out-of-range', '分數超過精確計算範圍。');
   const revision = current === null ? 0 : original.revision + 1;
   const receipts = Object.fromEntries(Object.entries(oldEngine?.receipts || {}).sort((a, b) => a[1].revision - b[1].revision).slice(-31));
-  receipts[requestId] = { fingerprint, result, revision };
+  receipts[requestId] = { fingerprint, result, revision, giftRevision: oldEngine?.giftRevision || 0 };
   const event = { requestId, action, at: now, revision, before,
     after: { credits: game.credits, bonus: game.bonus, reservedBet: game.reservedBet }, result, refill };
-  const engine = { version: 2, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
+  const engine = { version: 2, giftRevision: oldEngine?.giftRevision || 0, lockedUntil, lastActionAt: now, receipts, lastEvent: event,
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
   return { record: { ...original, revision, game, engine, ...(checkIn ? { dailyCheckIn: checkIn } : {}) }, result, duplicate: false, receiptRevision: revision };
 }

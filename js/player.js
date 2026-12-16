@@ -1,8 +1,9 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=small-half1';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=points-copy1';
-import { createRewardNotice } from './reward-notice.js?v=daily1';
+import { bootAccountUI } from './account-ui.js?v=gifts1';
+import { createRewardNotice } from './reward-notice.js?v=gifts1';
+import { createGiftUI } from './gift-ui.js?v=gifts1';
 import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=daily1';
 import { previewSelection, sameBetBalance } from './bet-selection.js?v=fast1';
 import { withImmediateFeedback } from './action-feedback.js?v=fast1';
@@ -30,6 +31,7 @@ let selectedBets = null, preferredSound = null;
 let spinInProgress = false, spinPreviewBets = null, spinPreviewHistory = null;
 let renderedHistory = null;
 let dailyRecord = null, dailyEnabled = false, dailyBusy = false, serverClockOffset = 0;
+let giftUI = null, giftsEnabled = false, sessionUser = null;
 try { const saved = localStorage.getItem('small-mary:sound'); if (saved !== null) preferredSound = saved === 'true'; } catch {}
 function displayState() { return previewSelection(state, selectedBets); }
 function acceptState(next, revision) {
@@ -205,6 +207,7 @@ function highlight(index, winner = false) {
 }
 function render() {
   renderDailyCheckIn();
+  giftUI?.render();
   const view = { ...displayState(), ...(spinPreviewBets ? { bets: spinPreviewBets } : {}) };
   digits($('credits'), collectionPreview?.credits ?? view.credits, 7, selectedBets ? '選取後可用積分 ' : '目前積分 ');
   digits($('bonus'), collectionPreview?.bonus ?? guessPreviewBonus ?? (spinInProgress ? 0 : state.bonus), 6, '本次獎分 ');
@@ -243,7 +246,7 @@ function render() {
   const run = audio.get('Run');
   if (run) run.muted = !state.sound || document.hidden;
   rewardNotice.flush({ ready: accountReady && connected && !actionBusy && !animating && !state.pending &&
-    !document.hidden && !$('rules-dialog').open && !$('leaderboard-dialog').open, currentCredits: state.credits });
+    !document.hidden && !$('rules-dialog').open && !$('leaderboard-dialog').open && !$('gift-dialog').open, currentCredits: state.credits });
 }
 function renderDailyCheckIn() {
   $('daily-panel').hidden = !accountReady || !dailyEnabled;
@@ -507,7 +510,7 @@ $('rules-dialog').addEventListener('click', event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('#share-panel') || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.('#share-panel') || $('gift-dialog').open || $('reward-dialog').open || $('rules-dialog').open || $('leaderboard-dialog').open || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
   if (event.code === 'Space') { event.preventDefault(); $('spin').click(); }
   if (/^[1-8]$/.test(event.key)) { event.preventDefault(); betCards[Number(event.key) - 1].querySelector('.bet-add').click(); }
 });
@@ -526,6 +529,20 @@ window.addEventListener('pageshow', event => {
 
 getSound('Run');
 [...betNotes, 'Ding4', 'Ding2'].forEach(getSound);
+function giftingState() {
+  const unfinished = !!state.pending || !!state.bonus || totalBet(displayState()) > 0;
+  const reason = !connected ? '離線時不能贈送。' : sessionUser?.developer ? '開發者自動補分帳號僅能接收，不能贈送分數。' : unfinished ? '請先完成本局、收分或清除押注，再贈送。' : state.credits < 50 ? '至少需要 50 分才能贈送。' : '';
+  return { ready: accountReady, enabled: giftsEnabled, connected, busy: actionBusy || animating,
+    credits: state.credits, canSend: accountReady && connected && giftsEnabled && !actionBusy && !animating && !reason, reason };
+}
+giftUI = createGiftUI({ document, state: giftingState, search: (query, offset) => account.searchPlayers(query, offset), onClose: render,
+  async send(args) {
+    if (!giftingState().canSend) throw new Error(giftingState().reason || '目前無法贈送。');
+    actionBusy = true; playSound('Click'); render();
+    try { const result = await change('gift', args); playSound('Ding4'); return result; }
+    finally { actionBusy = false; applyQueuedCloud(); render(); }
+  },
+});
 render();
 setInterval(renderDailyCheckIn, 30000);
 
@@ -550,6 +567,7 @@ function receiveCloud(next, revision) {
 bootAccountUI({
   onReady(service) { account = service; },
   onSession(user, loading) {
+    sessionUser = user; giftUI.session(user?.uid || null);
     dailyRecord = null; dailyBusy = false;
     rewardNotice.session(user?.uid || null);
     accountReady = false; cloudRevision = -1; queuedCloud = null;
@@ -563,12 +581,13 @@ bootAccountUI({
   },
   onState: receiveCloud,
   onRewards(rewards) { rewardNotice.update(rewards); },
+  onGifts(receipts) { giftUI.update(receipts); rewardNotice.gifts(receipts); },
   onDaily(receipt) {
     dailyRecord = receipt || null;
     if (receipt?.day === taipeiDay(Date.now() + serverClockOffset)) rewardNotice.daily(receipt);
   },
   onClock(offset) { serverClockOffset = offset; renderDailyCheckIn(); },
-  onService(status) { dailyEnabled = status?.dailyCheckInEnabled === true; renderDailyCheckIn(); },
+  onService(status) { dailyEnabled = status?.dailyCheckInEnabled === true; giftsEnabled = status?.giftsEnabled === true; renderDailyCheckIn(); giftUI?.render(); },
   onConnection(online) {
     connected = online; render();
     if (online && accountReady && state.pending && !animating && !actionBusy) animatePending();
