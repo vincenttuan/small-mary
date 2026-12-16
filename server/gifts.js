@@ -3,7 +3,7 @@ import { GameError, validateCommand } from './engine.js';
 
 const giftFail = (code, message) => { throw new GameError(code, message); };
 export function publicPlayer(uid, profile = {}) {
-  profile ||= {};
+  profile = profile || {};
   const name = String(profile.name || '').trim().slice(0, 40);
   const photoURL = String(profile.photoURL || '').slice(0, 2048);
   return { uid, name: name && !name.includes('@') ? name : '玩家',
