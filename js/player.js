@@ -31,7 +31,7 @@ let selectedBets = null, preferredSound = null;
 let spinInProgress = false, spinPreviewBets = null, spinPreviewHistory = null;
 let renderedHistory = null;
 let dailyRecord = null, dailyEnabled = false, dailyBusy = false, serverClockOffset = 0;
-let giftUI = null, giftsEnabled = false, sessionUser = null;
+let giftUI = null, giftsEnabled = false;
 try { const saved = localStorage.getItem('small-mary:sound'); if (saved !== null) preferredSound = saved === 'true'; } catch {}
 function displayState() { return previewSelection(state, selectedBets); }
 function acceptState(next, revision) {
@@ -531,7 +531,7 @@ getSound('Run');
 [...betNotes, 'Ding4', 'Ding2'].forEach(getSound);
 function giftingState() {
   const unfinished = !!state.pending || !!state.bonus || totalBet(displayState()) > 0;
-  const reason = !connected ? '離線時不能贈送。' : sessionUser?.developer ? '開發者自動補分帳號僅能接收，不能贈送分數。' : unfinished ? '請先完成本局、收分或清除押注，再贈送。' : state.credits < 50 ? '至少需要 50 分才能贈送。' : '';
+  const reason = !connected ? '離線時不能贈送。' : unfinished ? '請先完成本局、收分或清除押注，再贈送。' : state.credits < 50 ? '至少需要 50 分才能贈送。' : '';
   return { ready: accountReady, enabled: giftsEnabled, connected, busy: actionBusy || animating,
     credits: state.credits, canSend: accountReady && connected && giftsEnabled && !actionBusy && !animating && !reason, reason };
 }
@@ -567,7 +567,7 @@ function receiveCloud(next, revision) {
 bootAccountUI({
   onReady(service) { account = service; },
   onSession(user, loading) {
-    sessionUser = user; giftUI.session(user?.uid || null);
+    giftUI.session(user?.uid || null);
     dailyRecord = null; dailyBusy = false;
     rewardNotice.session(user?.uid || null);
     accountReady = false; cloudRevision = -1; queuedCloud = null;

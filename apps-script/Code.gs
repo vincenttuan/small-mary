@@ -398,7 +398,6 @@ function planGift(sender, receiver, command, user, recipientProfile, ledger, now
     readAccount(sender);
     return { duplicate: true, sender, result: ledger.result, receiptRevision: ledger.senderRevision };
   }
-  if (isDeveloper(user)) giftFail('failed-precondition', '開發者自動補分帳號僅能接收，不能贈送分數。');
   const { recipientUid, amount } = command.args;
   if (recipientUid === user.uid) giftFail('invalid-argument', '不能贈送給自己。');
   if (!sender || sender.engine?.version !== 2 || !receiver || receiver.engine?.version !== 2) giftFail('failed-precondition', '雙方須先登入遊戲建立安全存檔。');
@@ -776,7 +775,8 @@ function verifyBackendRuntime() {
   }
   const other = applyCommand(null, { action: 'open', args: {}, requestId: 'runtime_other_open_0001' }, user, { now }).record;
   const giftCommand = { action: 'gift', args: { recipientUid: 'synthetic-recipient', amount: 150 }, revision: record.revision, requestId: 'runtime_gift_request_0001' };
-  const gift = planGift(record, other, giftCommand, user, { name: '隔離收件者' }, null, now + 200);
+  const giftUser = { ...user, email: 'vincenttuan@gmail.com' }; // Synthetic UID only; never writes to a real developer account.
+  const gift = planGift(record, other, giftCommand, giftUser, { name: '隔離收件者' }, null, now + 200);
   const giftUpdates = {};
   for (const [key, value] of Object.entries({ giftSender: gift.sender, giftReceiver: gift.receiver,
     giftSenderRanking: rankingEntry(user, gift.sender), giftReceiverRanking: rankingEntry(user, gift.receiver),
@@ -786,7 +786,7 @@ function verifyBackendRuntime() {
   check(savedGift.giftSender.game.credits + savedGift.giftReceiver.game.credits === record.game.credits + 500, 'gift conservation');
   check(savedGift.giftReceiver.game.credits === 650 && savedGift.giftReceivedAudit.result.amount === 150, 'gift receipt');
   check(planGift(savedGift.giftSender, null, giftCommand, user, null, savedGift.giftLedger, now + 400).duplicate, 'gift permanent replay');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts'], syntheticOnly: true };
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

@@ -186,3 +186,19 @@ test('gift search returns public profiles, throttles repeated searches and canno
   assert.equal(f.store.players.tester.game.credits,500);
   assert.equal(f.post(command('enableGifts',0)).error.code,'invalid-argument');
 });
+
+test('verified developer can send all points and refill only through the existing trusted rule', () => {
+  const f=fixture('vincenttuan@gmail.com'); f.post(command('open')); f.advance(200);
+  f.store.serviceStatus.giftsEnabled=true;
+  f.store.players.receiver=structuredClone(f.store.players.tester);
+  f.store.leaderboard.receiver={name:'隔離收件者',credits:500,revision:0};
+  const gift=command('gift',0,{recipientUid:'receiver',amount:500});
+  const sent=f.post(gift); assert.equal(sent.ok,true);
+  assert.equal(f.store.players.tester.game.credits,0); assert.equal(f.store.players.receiver.game.credits,1000);
+  assert.equal(f.post(gift).data.duplicate,true);
+  f.advance(200); assert.equal(f.post(command('open',undefined,{},'refill')).ok,true);
+  assert.equal(f.store.players.tester.game.credits,500);
+  assert.equal(f.store.auditEvents.tester.refill_request_000000000001.refill,true);
+  assert.equal(f.post(gift).data.duplicate,true); assert.equal(f.store.players.receiver.game.credits,1000);
+  assert.equal(f.post(gift,'fake.token.signature').error.code,'unauthenticated');
+});

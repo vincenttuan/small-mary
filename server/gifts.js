@@ -1,4 +1,4 @@
-import { readAccount, isDeveloper } from '../js/account-state.js';
+import { readAccount } from '../js/account-state.js';
 import { GameError, validateCommand } from './engine.js';
 
 const giftFail = (code, message) => { throw new GameError(code, message); };
@@ -31,7 +31,6 @@ export function planGift(sender, receiver, command, user, recipientProfile, ledg
     readAccount(sender);
     return { duplicate: true, sender, result: ledger.result, receiptRevision: ledger.senderRevision };
   }
-  if (isDeveloper(user)) giftFail('failed-precondition', '開發者自動補分帳號僅能接收，不能贈送分數。');
   const { recipientUid, amount } = command.args;
   if (recipientUid === user.uid) giftFail('invalid-argument', '不能贈送給自己。');
   if (!sender || sender.engine?.version !== 2 || !receiver || receiver.engine?.version !== 2) giftFail('failed-precondition', '雙方須先登入遊戲建立安全存檔。');

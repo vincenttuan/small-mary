@@ -26,7 +26,15 @@ test('invalid amounts, self, injected identifiers and extra arguments fail close
   assert.throws(() => gift(open(),open(),command({},1)), e=>e.code==='aborted');
   assert.throws(() => gift(open(),null));
   assert.throws(() => gift(open(),{...open(),engine:{version:1}}));
-  assert.throws(() => gift(open(),open(),command(),{...user,email:'vincenttuan@gmail.com'}),/開發者/);
+});
+test('developer can gift with the same limits, atomic debit and permanent replay protection', () => {
+  const developer={...user,email:'vincenttuan@gmail.com'};
+  const c=command({amount:500}), g=gift(open(),open(),c,developer);
+  assert.equal(g.sender.game.credits,0); assert.equal(g.receiver.game.credits,1000);
+  assert.equal(gift(g.sender,null,c,developer,g.ledger).duplicate,true);
+  assert.throws(()=>gift(open(),open(),command({amount:550}),developer),/不足/);
+  assert.throws(()=>gift(open(),open(),command({amount:51}),developer),e=>e.code==='invalid-argument');
+  assert.throws(()=>gift(open(),open(),command({},1),developer),e=>e.code==='aborted');
 });
 test('sender must be idle and cannot send pending, reserved, locked or bonus points', () => {
   for (const action of ['bet','playSelection','spinSelection']) {
