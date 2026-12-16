@@ -1,10 +1,10 @@
 export const SYMBOLS = Object.freeze([
-  { id: 'bar', name: 'BAR', file: 'Bar', multiplier: 100, smallMultiplier: 5 },
-  { id: 'seven', name: '77', file: 'LuckySeven', multiplier: 40, smallMultiplier: 5 },
-  { id: 'star', name: '星星', file: 'Star', multiplier: 30, smallMultiplier: 5 },
-  { id: 'watermelon', name: '西瓜', file: 'Watermelon', multiplier: 20, smallMultiplier: 5 },
-  { id: 'bell', name: '鈴鐺', file: 'Bell', multiplier: 20, smallMultiplier: 5 },
-  { id: 'mango', name: '芒果', file: 'Mango', multiplier: 15, smallMultiplier: 5 },
+  { id: 'bar', name: 'BAR', file: 'Bar', multiplier: 100, smallMultiplier: 50 },
+  { id: 'seven', name: '77', file: 'LuckySeven', multiplier: 40, smallMultiplier: 20 },
+  { id: 'star', name: '星星', file: 'Star', multiplier: 30, smallMultiplier: 15 },
+  { id: 'watermelon', name: '西瓜', file: 'Watermelon', multiplier: 20, smallMultiplier: 10 },
+  { id: 'bell', name: '鈴鐺', file: 'Bell', multiplier: 20, smallMultiplier: 10 },
+  { id: 'mango', name: '芒果', file: 'Mango', multiplier: 15, smallMultiplier: 10 },
   { id: 'orange', name: '橘子', file: 'Orange', multiplier: 10, smallMultiplier: 5 },
   { id: 'apple', name: '蘋果', file: 'Apple', multiplier: 5, smallMultiplier: 5 },
 ]);

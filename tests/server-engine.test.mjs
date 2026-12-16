@@ -25,6 +25,31 @@ test('one selected spin atomically debits every click and replays without anothe
   h.advance(RUN_MS);
   assert.equal(h.act('settle', { id: h.record.game.pending.id, step: 0 }).result.win, 200);
 });
+test('server settles every small symbol at the new integer price and cannot award twice on replay', () => {
+  for (const [symbol, index, points] of [[0,4,50],[1,16,20],[2,20,15],[3,6,10],[4,1,10],[5,18,10],[6,13,5],[7,2,5],[7,8,5],[7,14,5]]) {
+    const h = harness(); h.act('open'); h.advance(110);
+    const bets = Array(8).fill(0); bets[symbol] = 3;
+    const command = h.command('playSelection', { bets });
+    assert.equal(h.run(command, index).result.win, 3 * points);
+    assert.equal(h.record.game.credits, 485);
+    assert.equal(h.run(command, 3).duplicate, true);
+    h.advance(RUN_MS);
+    assert.equal(h.act('collect').result.amount, 3 * points);
+    assert.equal(h.record.game.credits, 485 + 3 * points);
+  }
+});
+
+test('previously awarded small-symbol bonus remains unchanged after the price update', () => {
+  const h = harness(); h.act('open');
+  Object.assign(h.record.game, { credits: 490, bonus: 10, guessBase: 10, bets: [2,0,0,0,0,0,0,0],
+    history: [{ round: 1, label: '小BAR ×5', win: 10, bet: 10 }] });
+  h.act('open');
+  assert.equal(h.record.game.bonus, 10);
+  assert.equal(h.record.game.history[0].win, 10);
+  assert.equal(h.act('collect').result.amount, 10);
+  assert.equal(h.record.game.credits, 500);
+});
+
 test('selected spins reject overspending, forged counts, zero bets and stale revisions', () => {
   const h = harness(); h.act('open');
   for (const bets of [[99,99,0,0,0,0,0,0], [0,0,0,0,0,0,0,0], [-1,0,0,0,0,0,0,0], [1.5,0,0,0,0,0,0,0], [1], [null,0,0,0,0,0,0,0]]) {
@@ -84,8 +109,8 @@ test('server owns spin results and exact payouts, and requires the Run duration'
   const pending = h.record.game.pending;
   assert.throws(() => h.act('settle', { id: pending.id, step: 0 }), /Run/);
   h.advance(RUN_MS);
-  assert.equal(h.act('settle', { id: pending.id, step: 0 }).result.win, 5);
-  assert.equal(h.act('collect').result.amount, 5); assert.equal(h.record.game.credits, 500);
+  assert.equal(h.act('settle', { id: pending.id, step: 0 }).result.win, 50);
+  assert.equal(h.act('collect').result.amount, 50); assert.equal(h.record.game.credits, 545);
 });
 test('identical request replay is idempotent while changed requests and stale tabs are rejected', () => {
   const h = harness(); const opened = h.command('open'); h.run(opened);

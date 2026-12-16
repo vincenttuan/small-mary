@@ -50,7 +50,13 @@ function verifyBackendRuntime() {
   check(rejected, 'same day check-in rejected');
   now = Date.parse('2026-12-16T16:00:00.000Z');
   check(act('checkIn').day === '2026-12-17' && record.game.credits === 995, 'Taipei midnight');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in'], syntheticOnly: true };
+  for (const [symbol, index, payout] of [[0, 4, 50], [5, 18, 10]]) {
+    const beforeCredits = record.game.credits, bets = Array(8).fill(0); bets[symbol] = 2;
+    check(act('playSelection', { bets }, index).win === payout * 2, 'small symbol payout');
+    now += RUN_MS;
+    check(act('collect').amount === payout * 2 && record.game.credits === beforeCredits - 10 + payout * 2, 'small symbol collection');
+  }
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

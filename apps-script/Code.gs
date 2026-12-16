@@ -3,12 +3,12 @@ const FIREBASE_API_KEY = "AIzaSyBcGwQcS20y0LnRs3mzRhBQwJs7zvew_Nc";
 
 // js/core.js
 const SYMBOLS = Object.freeze([
-  { id: 'bar', name: 'BAR', file: 'Bar', multiplier: 100, smallMultiplier: 5 },
-  { id: 'seven', name: '77', file: 'LuckySeven', multiplier: 40, smallMultiplier: 5 },
-  { id: 'star', name: '星星', file: 'Star', multiplier: 30, smallMultiplier: 5 },
-  { id: 'watermelon', name: '西瓜', file: 'Watermelon', multiplier: 20, smallMultiplier: 5 },
-  { id: 'bell', name: '鈴鐺', file: 'Bell', multiplier: 20, smallMultiplier: 5 },
-  { id: 'mango', name: '芒果', file: 'Mango', multiplier: 15, smallMultiplier: 5 },
+  { id: 'bar', name: 'BAR', file: 'Bar', multiplier: 100, smallMultiplier: 50 },
+  { id: 'seven', name: '77', file: 'LuckySeven', multiplier: 40, smallMultiplier: 20 },
+  { id: 'star', name: '星星', file: 'Star', multiplier: 30, smallMultiplier: 15 },
+  { id: 'watermelon', name: '西瓜', file: 'Watermelon', multiplier: 20, smallMultiplier: 10 },
+  { id: 'bell', name: '鈴鐺', file: 'Bell', multiplier: 20, smallMultiplier: 10 },
+  { id: 'mango', name: '芒果', file: 'Mango', multiplier: 15, smallMultiplier: 10 },
   { id: 'orange', name: '橘子', file: 'Orange', multiplier: 10, smallMultiplier: 5 },
   { id: 'apple', name: '蘋果', file: 'Apple', multiplier: 5, smallMultiplier: 5 },
 ]);
@@ -626,7 +626,13 @@ function verifyBackendRuntime() {
   check(rejected, 'same day check-in rejected');
   now = Date.parse('2026-12-16T16:00:00.000Z');
   check(act('checkIn').day === '2026-12-17' && record.game.credits === 995, 'Taipei midnight');
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in'], syntheticOnly: true };
+  for (const [symbol, index, payout] of [[0, 4, 50], [5, 18, 10]]) {
+    const beforeCredits = record.game.credits, bets = Array(8).fill(0); bets[symbol] = 2;
+    check(act('playSelection', { bets }, index).win === payout * 2, 'small symbol payout');
+    now += RUN_MS;
+    check(act('collect').amount === payout * 2 && record.game.credits === beforeCredits - 10 + payout * 2, 'small symbol collection');
+  }
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts'], syntheticOnly: true };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

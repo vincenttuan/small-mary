@@ -1,5 +1,5 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
-  guessMultiplier } from './core.js?v=retro30';
+  guessMultiplier } from './core.js?v=small-half1';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
 import { bootAccountUI } from './account-ui.js?v=daily1';
 import { createRewardNotice } from './reward-notice.js?v=daily1';
