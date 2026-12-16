@@ -1,6 +1,6 @@
 import { firebaseConfig } from './firebase-config.js?v=retro21';
 import { readAccount, isDeveloper } from './account-state.js?v=retro27';
-import { rankLeaderboard } from './leaderboard.js?v=retro28';
+import { rankLeaderboard } from './leaderboard.js?v=ranks1';
 import { needsAccountOpen } from './account-loading.js?v=fast1';
 import { createCooldownGate } from './cooldown-gate.js?v=fast1';
 import { createCommandConfirmation } from './command-confirmation.js?v=gifts1';

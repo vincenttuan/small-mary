@@ -14,6 +14,22 @@ test('leaderboard includes zero balances and caps descending rankings at 100', (
 test('equal scores have a stable order and invalid balances are omitted', () => {
   assert.deepEqual(rankLeaderboard({ a: { credits: 0 }, c: { credits: 0 }, b: { credits: 0 }, x: { credits: -1 }, y: { credits: '99' } }).map(e => e.uid), ['c', 'b', 'a']);
 });
+test('competition ranks share ties and skip every occupied position', () => {
+  for (const [scores, expected] of [
+    [[100,90,90,80],[1,2,2,4]],
+    [[100,100,100,50,50,0],[1,1,1,4,4,6]],
+    [[0,0,0],[1,1,1]],
+  ]) {
+    const entries=Object.fromEntries(scores.map((credits,i)=>['user'+i,{credits}]));
+    assert.deepEqual(rankLeaderboard(entries).map(e=>e.rank),expected);
+  }
+});
+test('ties crossing the 100-player limit keep their shared competition rank', () => {
+  const entries=Object.fromEntries(Array.from({length:105},(_,i)=>['user'+i,{credits:i<98 ? 1000-i : 0}]));
+  const ranked=rankLeaderboard(entries);
+  assert.equal(ranked.length,100);
+  assert.deepEqual(ranked.slice(-3).map(e=>e.rank),[98,99,99]);
+});
 test('Google avatar is optional and missing country stays blank without inferring from locale', () => {
   const photoURL = 'https://lh3.googleusercontent.com/a/avatar';
   assert.deepEqual(leaderboardEntry({ displayName: '小瑪莉', photoURL, locale: 'zh-TW' }, 0), { name: '小瑪莉', photoURL, credits: 0, country: '' });

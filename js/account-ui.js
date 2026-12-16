@@ -1,6 +1,6 @@
-import { connectAccount } from './account.js?v=gifts1';
+import { connectAccount } from './account.js?v=ranks1';
 import { createAnnouncement } from './announcement.js?v=daily1';
-import { setupLeaderboard } from './leaderboard-ui.js?v=fast4';
+import { setupLeaderboard } from './leaderboard-ui.js?v=ranks1';
 import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=retro22';
 const $ = id => document.getElementById(id);
 

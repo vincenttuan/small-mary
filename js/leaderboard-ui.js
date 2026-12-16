@@ -1,4 +1,4 @@
-import { countryLabel, googleAvatar } from './leaderboard.js?v=retro28';
+import { countryLabel, googleAvatar } from './leaderboard.js?v=ranks1';
 
 export function setupLeaderboard({ document, onVisibility = () => {} }) {
   const $ = id => document.getElementById(id);
@@ -49,7 +49,7 @@ export function setupLeaderboard({ document, onVisibility = () => {} }) {
     },
     update(next, error = '') {
       if (next) { rows = next; draw(); }
-      $('leaderboard-status').textContent = error || (rows.length ? `前 ${rows.length} 名 · 0 分也列入排名` : '目前還沒有玩家紀錄。');
+      $('leaderboard-status').textContent = error || (rows.length ? `前 ${rows.length} 位玩家 · 同分並列，後續名次跳號 · 0 分也列入排名` : '目前還沒有玩家紀錄。');
     },
   };
 }

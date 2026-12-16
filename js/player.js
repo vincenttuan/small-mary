@@ -1,7 +1,7 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
   guessMultiplier } from './core.js?v=small-half1';
 import { playRunTimeline, liveWheel } from './run-timing.js?v=fast1';
-import { bootAccountUI } from './account-ui.js?v=gifts1';
+import { bootAccountUI } from './account-ui.js?v=ranks1';
 import { createRewardNotice } from './reward-notice.js?v=gifts1';
 import { createGiftUI } from './gift-ui.js?v=gifts1';
 import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=daily1';

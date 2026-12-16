@@ -18,8 +18,12 @@ export function leaderboardEntry(user, credits, country = '') {
   return { name: name && !name.includes('@') ? name : '玩家', credits, country: validCountry(country) ? country : '', photoURL: googleAvatar(user?.photoURL) };
 }
 export function rankLeaderboard(entries) {
+  let rank = 0;
   return Object.entries(entries || {}).filter(([, value]) => value && Number.isSafeInteger(value.credits) && value.credits >= 0)
     .map(([uid, value]) => ({ uid, ...value }))
     .sort((a, b) => b.credits - a.credits || (a.uid < b.uid ? 1 : a.uid > b.uid ? -1 : 0))
-    .slice(0, 100).map((entry, index) => ({ ...entry, rank: index + 1 }));
+    .slice(0, 100).map((entry, index, sorted) => {
+      if (index === 0 || entry.credits !== sorted[index - 1].credits) rank = index + 1;
+      return { ...entry, rank };
+    });
 }
