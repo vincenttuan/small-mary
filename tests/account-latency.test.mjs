@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { readAccount, isDeveloper } from '../js/account-state.js';
 import { createAccountStream } from '../js/account-stream.js';
 import { sendBackend } from '../js/backend-transport.js';
+import { createQuotaGuard } from '../js/arcade-quota.js';
 import { rankLeaderboard } from '../js/leaderboard.js';
 import { createCommandConfirmation } from '../js/command-confirmation.js';
 import { createCooldownGate } from '../js/cooldown-gate.js';
@@ -26,6 +27,7 @@ async function fixture(userOverrides = {}) {
   const notice = {}, connections = [];
   const listeners = new Map(), calls = [], states = [], reads = [], presenceUpdates = [], authCalls = [];
   const snapshot = value => ({ val: () => value });
+  const quotaGuard=createQuotaGuard({storage:null,now:()=>clock});
   const emit = (path, value) => listeners.get(path)?.(snapshot(value));
   const sdk = {
     'firebase-app.js': { initializeApp() {} },
@@ -44,7 +46,7 @@ async function fixture(userOverrides = {}) {
     },
   };
   const context = vm.createContext({ readAccount, isDeveloper, createAccountStream, rankLeaderboard,
-    sendBackend: args => sendBackend({ ...args, fetcher: context.fetch }),
+    sendBackend: args => sendBackend({ ...args, quotaGuard, fetcher: context.fetch }),
     createArcadeAuth: async options => {
       assert.equal(options.gameId, 'small-mary'); assert.equal(options.migrateLegacyDefault, false);
       return { app: {}, auth: {}, watch() {}, signIn() { authCalls.push('shared-login'); },
@@ -204,4 +206,22 @@ test('confirmed obsolete revision permits a deliberate new command without endle
   assert.notEqual(f.calls[1].command.requestId,f.calls[0].command.requestId);
   assert.equal(f.calls[1].command.revision,1);
   f.calls[1].http.reject(new Error('test ended'));await failed;await f.logout();
+});
+
+test('quota backoff retains the pending ID and already-known receipt resolves without a new POST',async()=>{
+  const f=await fixture();f.advance(300);const args={bets:[1,0,0,0,0,0,0,0]};
+  const first=f.service.change('playSelection',args);const failed=assert.rejects(first,{reason:'google-urlfetch-daily'});await flush();
+  f.calls[0].http.resolve({ok:true,json:async()=>({ok:false,error:{code:'resource-exhausted',reason:'google-urlfetch-daily',scope:'owner',retryAfterMs:300000}})});
+  await failed;await assert.rejects(f.service.change('playSelection',args),{reason:'google-urlfetch-daily'});assert.equal(f.calls.length,1);
+  f.commit(0);assert.equal((await f.service.change('playSelection',args)).state.credits,495);assert.equal(f.calls.length,1);
+  await f.logout();
+});
+
+test('quota expiry only permits a manual retry with the original command',async()=>{
+  const f=await fixture();f.advance(300);const args={bets:[1,0,0,0,0,0,0,0]};
+  const first=f.service.change('playSelection',args);const failed=assert.rejects(first,{reason:'google-urlfetch-daily'});await flush();
+  f.calls[0].http.resolve({ok:true,json:async()=>({ok:false,error:{code:'resource-exhausted',reason:'google-urlfetch-daily',scope:'owner',retryAfterMs:300000}})});await failed;
+  f.advance(300001);await flush();assert.equal(f.calls.length,1);
+  const retry=f.service.change('playSelection',args);await flush();assert.deepEqual(f.calls[1].command,f.calls[0].command);
+  f.commit(1);await retry;f.calls[1].http.reject(new Error('late response'));await flush();await f.logout();
 });

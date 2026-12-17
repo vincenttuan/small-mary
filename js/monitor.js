@@ -1,10 +1,11 @@
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=0be6289e8b46834c';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=0be6289e8b46834c';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=0be6289e8b46834c';
-import { isDeveloper } from './account-state.js?v=0be6289e8b46834c';
-import { googleAvatar } from './leaderboard.js?v=0be6289e8b46834c';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=0be6289e8b46834c';
-import { registerUpdateGuard } from './app-update.js?v=0be6289e8b46834c';
+import { sendBackend } from './backend-transport.js?v=aca7cc2ba81b6452';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=aca7cc2ba81b6452';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=aca7cc2ba81b6452';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=aca7cc2ba81b6452';
+import { isDeveloper } from './account-state.js?v=aca7cc2ba81b6452';
+import { googleAvatar } from './leaderboard.js?v=aca7cc2ba81b6452';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=aca7cc2ba81b6452';
+import { registerUpdateGuard } from './app-update.js?v=aca7cc2ba81b6452';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 
@@ -158,19 +159,30 @@ for(const name of ['moderation','grant']){
 async function executeAdmin(command) {
   if(command.action==='adminGrant'&&!caps().grants||command.action==='moderate'&&!caps().moderation)throw new Error('此遊戲尚未提供這項管理操作。');
   if(!isDeveloper(user)||!connected||!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl||''))throw new Error('請確認開發者登入與連線。');
-  const session=generation,idToken=await user.getIdToken();if(session!==generation)throw new Error('登入狀態已變更。');
-  let stop,timeout;
+  const session=generation,actor=user;
+  let stop,timeout,finished=false,firstSnapshot=false,deferredQuota;
   try{return await new Promise((resolve,reject)=>{
     timeout=setTimeout(()=>reject(new Error('尚未確認完成，請按確認重試同一操作，不會重複發分。')),45000);
-    stop=dbSdk.onValue(dbSdk.ref(db,'adminAudit/'+command.requestId),snap=>{if(snap.exists()&&session===generation)resolve(snap.val());},()=>{});
-    fetch(status.apiUrl,{method:'POST',credentials:'omit',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({idToken,command}),signal:AbortSignal.timeout(45000)})
-      .then(r=>{if(!r.ok)throw new Error('連線未完成，請重試同一操作。');return r.json();}).then(p=>{if(session!==generation)throw new Error('登入狀態已變更。');if(!p.ok){const e=new Error(p.error?.message||'操作未完成');e.code=p.error?.code;throw e;}resolve(p.data);}).catch(reject);
+    stop=dbSdk.onValue(dbSdk.ref(db,'adminAudit/'+command.requestId),snap=>{
+      firstSnapshot=true;
+      if(snap.exists()&&session===generation){finished=true;resolve(snap.val());}
+      else if(deferredQuota)reject(deferredQuota);
+    },()=>{firstSnapshot=true;if(deferredQuota)reject(deferredQuota);});
+    if(finished)return;
+    sendBackend({endpoint:status.apiUrl,command,getToken:()=>actor.getIdToken(),isCurrent:()=>session===generation&&!finished,timeoutMs:45000})
+      .then(data=>{if(session!==generation)throw new Error('登入狀態已變更。');resolve(data);}).catch(error=>{
+        if(error.reason==='google-urlfetch-daily'&&!firstSnapshot){
+          // A known receipt can still finish the action during browser backoff.
+          // Do not wait indefinitely if the independent Firebase read stalls.
+          deferredQuota=error;clearTimeout(timeout);timeout=setTimeout(()=>reject(error),2000);
+        } else reject(error);
+      });
   });}finally{clearTimeout(timeout);stop?.();}
 }
 async function submitAdmin(kind, makeCommand) {
   if(busy)return;busy=true;const form=$(kind+'-form'),fields=[...form.querySelectorAll('button,input,select,textarea')];fields.forEach(e=>e.disabled=true);$(kind+'-status').textContent='正在安全送出，請稍候…';
   try{pendingCommand ||= makeCommand();savePending();await executeAdmin(pendingCommand);pendingCommand=null;savePending();$(kind+'-dialog').close();notice(kind==='grant'?'後台發分已完成，帳目與所有收件者分數同步更新。':'帳號管理狀態已更新。');}
-  catch(error){$(kind+'-status').textContent=error.message;if(error.code&&!['internal','unavailable','resource-exhausted'].includes(error.code)){pendingCommand=null;savePending();}}
+  catch(error){$(kind+'-status').textContent=error.message;if(error.code&&!['internal','unavailable','resource-exhausted','aborted'].includes(error.code)){pendingCommand=null;savePending();}}
   finally{busy=false;fields.forEach(e=>e.disabled=!!pendingCommand&&e.tagName!=='BUTTON');$('cancel-'+kind).disabled=!!pendingCommand;detailVersion='';render();}
 }
 $('moderation-form').onsubmit=event=>{event.preventDefault();submitAdmin('moderation',()=>({action:'moderate',requestId:crypto.randomUUID(),args:{targetUid:moderationTarget.uid,suspended:!moderationTarget.moderation?.suspended,expectedVersion:moderationTarget.moderation?.version||0,reason:$('reason').value.trim()}}));};

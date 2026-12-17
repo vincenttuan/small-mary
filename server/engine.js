@@ -60,8 +60,11 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
   let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
   let checkIn = original.dailyCheckIn;
   const rng = max => {
-    if (!Number.isInteger(draw) || draw < 0 || draw >= max) fail('internal', '伺服器抽選未準備完成。');
-    return draw;
+    // Only trusted server code supplies a function. Defer entropy until the
+    // game actually needs it; replay/open/collect never read DRAW_SECRET.
+    const value=typeof draw==='function'?draw(max):draw;
+    if (!Number.isInteger(value) || value < 0 || value >= max) fail('internal', '伺服器抽選未準備完成。');
+    return value;
   };
   const finishPlay = () => {
     const pending = game.pending, index = pending.index;

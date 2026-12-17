@@ -32,7 +32,9 @@ function maryResponse(response) {
 function maryDb(path,method='get',value,etag) {
   countMaryFetch(1);
   const {url,...options}=maryRequest(path,method,value,etag);
-  return maryResponse(UrlFetchApp.fetch(url,options));
+  const result=maryResponse(maryFetch(url,options));
+  if(!result.conflict && method!=='get' && path==='/serviceStatus')invalidateMaryServiceCache();
+  return result;
 }
 // This owner request deliberately opts into Rules. No player is given the
 // server claim; the OAuth token stays exclusively in Apps Script.
@@ -60,6 +62,7 @@ function maryCommitUpdates(updates) {
     for(const [path,value] of Object.entries(updates))maryApplyPath(root,path,value);
     if(!maryBatchSnapshot.etag)throw new GameError('unavailable','缺少批次版本資料。');
     if(maryDb('/','put',root,maryBatchSnapshot.etag).conflict)throw new GameError('aborted','資料已更新，整批未寫入；請重試原操作。');
+    if(Object.keys(updates).some(path=>path==='serviceStatus'||path.startsWith('serviceStatus/')))invalidateMaryServiceCache();
     // Further reads verify the actual committed database, never this draft.
     maryBatchSnapshot=null;return null;
   }
@@ -69,7 +72,7 @@ function maryCommitUpdates(updates) {
   if(!maryAccountTags['/'+path])throw new GameError('unavailable','缺少讀取時的帳戶版本，未寫入分數。');
   const {url,...options}=maryAtomicRequest(updates);
   countMaryFetch(1);
-  const result=maryAtomicResponse(UrlFetchApp.fetch(url,options));
+  const result=maryAtomicResponse(maryFetch(url,options));
   delete maryAccountTags['/'+path];
   return result;
 }

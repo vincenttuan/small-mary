@@ -1,4 +1,4 @@
-import { createCollectionSound } from './collection-sound.js?v=0be6289e8b46834c';
+import { createCollectionSound } from './collection-sound.js?v=aca7cc2ba81b6452';
 
 export function roundMusic({ sound, hidden, bonus, pending, guessing = false, collecting = false }) {
   if (!sound || hidden) return null;
@@ -13,7 +13,7 @@ export function roundMusic({ sound, hidden, bonus, pending, guessing = false, co
 export function createMusicPlayer({
   createContext = () => new (globalThis.AudioContext || globalThis.webkitAudioContext)(),
   load = async name => {
-    const response = await fetch(`./assets/sounds/${name}.mp3?v=0be6289e8b46834c`);
+    const response = await fetch(`./assets/sounds/${name}.mp3?v=aca7cc2ba81b6452`);
     if (!response.ok) throw new Error(`音樂載入失敗：${name}`);
     return response.arrayBuffer();
   },

@@ -16,7 +16,7 @@ test('moderation requires verified developer, checks version, refuses self, and 
   const original=open(),result=planModeration(original,mod(),dev,null,2000);
   assert.deepEqual(result.record.game,original.game);assert.equal(result.record.revision,1);assert.equal(result.record.moderation.suspended,true);
   assert.equal(planModeration(null,mod(),dev,result.receipt,3000).duplicate,true);
-  assert.throws(()=>planModeration(result.record,mod(),dev,null,3000),e=>e.code==='aborted');
+  assert.throws(()=>planModeration(result.record,mod(),dev,null,3000),e=>e.code==='revision-conflict');
   assert.throws(()=>planModeration(null,mod({reason:'改內容'}),dev,result.receipt,3000),e=>e.code==='already-exists');
   const resumed=planModeration(result.record,mod({suspended:false,expectedVersion:1}),dev,null,4000);
   assert.equal(resumed.record.moderation.suspended,false);

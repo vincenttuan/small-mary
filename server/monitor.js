@@ -62,7 +62,7 @@ export function planModeration(current, command, user, previous, now) {
   if (a.targetUid === user.uid || current?.monitorMeta?.developer) throw new GameError('failed-precondition', '不能暫停開發者帳號。');
   if (!current?.game) throw new GameError('not-found', '玩家帳號不存在。');
   readAccount(current);
-  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('aborted', '帳號管理狀態已變更，請重新確認。');
+  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('revision-conflict', '帳號管理狀態已變更，請重新確認。');
   const moderation = { suspended: a.suspended, reason: a.reason.trim(), at: now, actorUid: user.uid,
     version: a.expectedVersion + 1, requestId: command.requestId };
   const record = { ...current, revision: current.revision + 1, moderation };

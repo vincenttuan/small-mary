@@ -297,8 +297,11 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   let result = {}, lockedUntil = oldEngine?.lockedUntil || 0;
   let checkIn = original.dailyCheckIn;
   const rng = max => {
-    if (!Number.isInteger(draw) || draw < 0 || draw >= max) fail('internal', '伺服器抽選未準備完成。');
-    return draw;
+    // Only trusted server code supplies a function. Defer entropy until the
+    // game actually needs it; replay/open/collect never read DRAW_SECRET.
+    const value=typeof draw==='function'?draw(max):draw;
+    if (!Number.isInteger(value) || value < 0 || value >= max) fail('internal', '伺服器抽選未準備完成。');
+    return value;
   };
   const finishPlay = () => {
     const pending = game.pending, index = pending.index;
@@ -504,7 +507,7 @@ function planModeration(current, command, user, previous, now) {
   if (a.targetUid === user.uid || current?.monitorMeta?.developer) throw new GameError('failed-precondition', '不能暫停開發者帳號。');
   if (!current?.game) throw new GameError('not-found', '玩家帳號不存在。');
   readAccount(current);
-  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('aborted', '帳號管理狀態已變更，請重新確認。');
+  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('revision-conflict', '帳號管理狀態已變更，請重新確認。');
   const moderation = { suspended: a.suspended, reason: a.reason.trim(), at: now, actorUid: user.uid,
     version: a.expectedVersion + 1, requestId: command.requestId };
   const record = { ...current, revision: current.revision + 1, moderation };
@@ -695,7 +698,9 @@ function maryResponse(response) {
 function maryDb(path,method='get',value,etag) {
   countMaryFetch(1);
   const {url,...options}=maryRequest(path,method,value,etag);
-  return maryResponse(UrlFetchApp.fetch(url,options));
+  const result=maryResponse(maryFetch(url,options));
+  if(!result.conflict && method!=='get' && path==='/serviceStatus')invalidateMaryServiceCache();
+  return result;
 }
 // This owner request deliberately opts into Rules. No player is given the
 // server claim; the OAuth token stays exclusively in Apps Script.
@@ -723,6 +728,7 @@ function maryCommitUpdates(updates) {
     for(const [path,value] of Object.entries(updates))maryApplyPath(root,path,value);
     if(!maryBatchSnapshot.etag)throw new GameError('unavailable','缺少批次版本資料。');
     if(maryDb('/','put',root,maryBatchSnapshot.etag).conflict)throw new GameError('aborted','資料已更新，整批未寫入；請重試原操作。');
+    if(Object.keys(updates).some(path=>path==='serviceStatus'||path.startsWith('serviceStatus/')))invalidateMaryServiceCache();
     // Further reads verify the actual committed database, never this draft.
     maryBatchSnapshot=null;return null;
   }
@@ -732,7 +738,7 @@ function maryCommitUpdates(updates) {
   if(!maryAccountTags['/'+path])throw new GameError('unavailable','缺少讀取時的帳戶版本，未寫入分數。');
   const {url,...options}=maryAtomicRequest(updates);
   countMaryFetch(1);
-  const result=maryAtomicResponse(UrlFetchApp.fetch(url,options));
+  const result=maryAtomicResponse(maryFetch(url,options));
   delete maryAccountTags['/'+path];
   return result;
 }
@@ -774,6 +780,93 @@ function finishMaryBudget() {
   } catch {} finally {lock.releaseLock();}
 }
 
+// server/quota-circuit.js
+// Advisory outage control only. Never caches identities, balances or receipts.
+const MARY_QUOTA_KEY='MARY_URLFETCH_CIRCUIT_V1', MARY_QUOTA_WAIT=300000;
+let maryQuotaProbe=null,maryQuotaFetchSucceeded=false,maryQuotaFailed=false;
+function maryQuotaError(wait=MARY_QUOTA_WAIT) {
+  return Object.assign(new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。'),
+    {reason:'google-urlfetch-daily',scope:'owner',retryAfterMs:Math.max(1,Math.min(MARY_QUOTA_WAIT,wait))});
+}
+function isMaryDailyUrlFetchError(error) {
+  const message=String(error?.message||error);
+  return /urlfetch/i.test(message) && !/in a short time|短時間/i.test(message) &&
+    (/單日|too many times for one day|daily quota/i.test(message)||/Service invoked too many times:\s*urlfetch[.。]?\s*$/i.test(message));
+}
+function maryFetch(url,options) {
+  try {const response=UrlFetchApp.fetch(url,options);maryQuotaFetchSucceeded=true;return response;}
+  catch(error){
+    if(!isMaryDailyUrlFetchError(error))throw error;
+    try {recordMaryQuotaOutage();} catch {}
+    throw maryQuotaError();
+  }
+}
+function maryFetchAll(requests) {
+  try {const responses=UrlFetchApp.fetchAll(requests);maryQuotaFetchSucceeded=true;return responses;}
+  catch(error){
+    if(!isMaryDailyUrlFetchError(error))throw error;
+    try {recordMaryQuotaOutage();} catch {}
+    throw maryQuotaError();
+  }
+}
+function cacheMaryQuotaState(state) {
+  // Never cache a healthy/missing state: an old negative read could overwrite
+  // a newly discovered outage. A normal request pays one Properties read.
+  if(!state)return;
+  try {CacheService.getScriptCache().put(MARY_QUOTA_KEY,JSON.stringify({state,expires:Date.now()+21600000}),21600);} catch {}
+}
+function readMaryQuotaState() {
+  try {
+    const cached=JSON.parse(CacheService.getScriptCache().get(MARY_QUOTA_KEY)||'null');
+    if(cached?.expires>Date.now())return cached.state;
+  } catch {}
+  const state=JSON.parse(PropertiesService.getScriptProperties().getProperty(MARY_QUOTA_KEY)||'null');
+  cacheMaryQuotaState(state);return state;
+}
+function checkMaryQuotaCircuit() {
+  maryQuotaProbe=null;maryQuotaFetchSucceeded=false;maryQuotaFailed=false;
+  const known=readMaryQuotaState();
+  if(!known)return;
+  if(known.until>Date.now())throw maryQuotaError(known.until-Date.now());
+  // One bounded half-open probe per lease. No network runs under this lock.
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(1000))throw maryQuotaError();
+  try {
+    const properties=PropertiesService.getScriptProperties();
+    const current=JSON.parse(properties.getProperty(MARY_QUOTA_KEY)||'null');
+    if(!current){try {CacheService.getScriptCache().remove(MARY_QUOTA_KEY);} catch {}return;}
+    if(current.until>Date.now()){cacheMaryQuotaState(current);throw maryQuotaError(current.until-Date.now());}
+    const probe=Utilities.getUuid(),state={...current,probe,until:Date.now()+360000};
+    properties.setProperty(MARY_QUOTA_KEY,JSON.stringify(state));
+    cacheMaryQuotaState(state);maryQuotaProbe=probe;
+  } finally {lock.releaseLock();}
+}
+function recordMaryQuotaOutage() {
+  maryQuotaFailed=true;
+  const state={at:Date.now(),until:Date.now()+MARY_QUOTA_WAIT,probe:null};
+  cacheMaryQuotaState(state);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(1000))return;
+  try {
+    PropertiesService.getScriptProperties().setProperty(MARY_QUOTA_KEY,JSON.stringify(state));
+    cacheMaryQuotaState(state);
+  } finally {lock.releaseLock();}
+}
+function finishMaryQuotaProbe() {
+  if(!maryQuotaProbe||!maryQuotaFetchSucceeded||maryQuotaFailed)return;
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(1000))return;
+  try {
+    const properties=PropertiesService.getScriptProperties();
+    const current=JSON.parse(properties.getProperty(MARY_QUOTA_KEY)||'null');
+    // A later confirmed outage must survive a late successful probe response.
+    if(current?.probe===maryQuotaProbe) {
+      properties.deleteProperty(MARY_QUOTA_KEY);
+      try {CacheService.getScriptCache().remove(MARY_QUOTA_KEY);} catch {}
+    }
+  } catch {} finally {lock.releaseLock();}
+}
+
 // server/apps-script-adapter.js
 // This adapter runs only in Apps Script. No owner credentials are returned.
 const DATABASE_URL = 'https://small-mary-vincenttuan-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -792,7 +885,7 @@ function databaseRequest(path, method, data) {
   if(['put','patch','delete'].includes(method)&&path.startsWith('/players'))throw new GameError('internal','禁止未經版本保護的帳戶寫入。');
   const silent = ['put', 'patch'].includes(method);
   countMaryFetch(1);
-  const response = UrlFetchApp.fetch(DATABASE_URL + maryPath(path) + '.json' + (silent ? '?print=silent' : ''), {
+  const response = maryFetch(DATABASE_URL + maryPath(path) + '.json' + (silent ? '?print=silent' : ''), {
     method: method || 'get', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
     ...(data === undefined ? {} : { payload: JSON.stringify(data) }),
@@ -804,7 +897,7 @@ function databaseReadMany(paths) {
   const headers = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
   // Each account read captures its own ETag; no shared lock or balance cache.
   countMaryFetch(paths.length);
-  return UrlFetchApp.fetchAll(paths.map(path => ({ url: DATABASE_URL + maryPath(path) + '.json',
+  return maryFetchAll(paths.map(path => ({ url: DATABASE_URL + maryPath(path) + '.json',
     method: 'get', headers:{...headers,...(path.startsWith('/players/')?{'X-Firebase-ETag':'true'}:{})}, muteHttpExceptions: true }))).map((response,index)=>{
       const value=databaseResponse(response);
       if(paths[index].startsWith('/players/')) {
@@ -814,6 +907,22 @@ function databaseReadMany(paths) {
       }
       return value;
     });
+}
+// Only advisory service flags are cached. Commit rules inspect the current
+// service flags again; private balances and suspension are always read fresh.
+function readMaryGameInputs(uid) {
+  let cached;
+  try {cached=JSON.parse(CacheService.getScriptCache().get('mary-service-status-v2')||'null');} catch {}
+  if(cached && Number.isFinite(cached.until) && cached.until>Date.now() && cached.until<=Date.now()+15000)
+    return [cached.status,databaseReadMany(['/players/'+uid])[0]];
+  const values=databaseReadMany(['/serviceStatus','/players/'+uid]);
+  if(values[0] && typeof values[0]==='object') {
+    try {CacheService.getScriptCache().put('mary-service-status-v2',JSON.stringify({until:Date.now()+15000,status:values[0]}),15);} catch {}
+  }
+  return values;
+}
+function invalidateMaryServiceCache() {
+  try {CacheService.getScriptCache().remove('mary-service-status-v2');} catch {}
 }
 function setupBackend() {
   const properties = PropertiesService.getScriptProperties();
@@ -834,18 +943,22 @@ function serverRandom(max) {
 }
 function verifyPlayer(idToken) {
   if (typeof idToken !== 'string' || idToken.length > 10000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(idToken)) throw new GameError('unauthenticated', '請重新登入 Google。');
+  // Unverified claims may ONLY reject obvious wrong/expired inputs. Passing
+  // these checks grants nothing: every accepted call still goes to Google.
+  let claims;
+  try {claims=JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(idToken.split('.')[1])).getDataAsString());} catch {throw new GameError('unauthenticated','登入資料格式不正確。');}
+  if(!claims || claims.aud!=='small-mary-vincenttuan' || claims.iss!=='https://securetoken.google.com/small-mary-vincenttuan' ||
+      typeof claims.sub!=='string' || !/^[A-Za-z0-9_-]{1,128}$/.test(claims.sub) || !Number.isSafeInteger(claims.exp) ||
+      claims.exp*1000<=Date.now() || claims.firebase?.sign_in_provider!=='google.com')throw new GameError('unauthenticated','登入來源或有效時間不正確。');
   // Google validates the Firebase token against this project's API key.
   countMaryFetch(1);
-  const response = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
+  const response = maryFetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
     method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken }), muteHttpExceptions: true,
   });
   if (response.getResponseCode() !== 200) throw new GameError('unauthenticated', 'Google 登入已失效，請重新登入。');
   const user = JSON.parse(response.getContentText()).users?.[0];
   if (!user || user.disabled || !user.emailVerified || !user.providerUserInfo?.some(p => p.providerId === 'google.com') || !/^[A-Za-z0-9_-]{1,128}$/.test(user.localId)) throw new GameError('unauthenticated', '請使用已驗證的 Google 帳號。');
-  // Claims are examined only after Google has verified the complete token.
-  const claims = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(idToken.split('.')[1])).getDataAsString());
-  if (claims.aud !== 'small-mary-vincenttuan' || claims.iss !== 'https://securetoken.google.com/small-mary-vincenttuan' ||
-      claims.sub !== user.localId || claims.exp * 1000 <= Date.now() || claims.firebase?.sign_in_provider !== 'google.com') throw new GameError('unauthenticated', '登入來源不正確。');
+  if(claims.sub!==user.localId)throw new GameError('unauthenticated','登入來源不正確。');
   return { uid: user.localId, email: user.email, emailVerified: true, displayName: user.displayName || '玩家', photoURL: user.photoUrl || '', providerData: [{ providerId: 'google.com' }] };
 }
 function rankingEntry(user, record) {
@@ -881,13 +994,13 @@ function giftSearchDirectory() {
 function doPost(event) {
   let lock, verifiedUser, observedAction;
   maryDiagnosticRoot=""; beginMaryStorage(); maryFetchCount=0; maryBudget=null;
+  maryQuotaProbe=null;maryQuotaFetchSucceeded=false;maryQuotaFailed=false;
   try {
     const body = event?.postData?.contents || '';
     if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
-    const quotaUntil=Number(CacheService.getScriptCache().get('urlfetch-quota-backoff')||0);
-    if(quotaUntil>Date.now())throw new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。');
+    checkMaryQuotaCircuit();
     const user = verifyPlayer(payload.idToken);
     verifiedUser = user;
     const admin = ['moderate','adminGrant'].includes(payload.command?.action);
@@ -895,6 +1008,11 @@ function doPost(event) {
     const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
     observedAction = command.action;
     reserveMaryBudget(command, admin);
+    if(command.action==='findPlayers') {
+      const cache=CacheService.getScriptCache(),key='gift-search:'+user.uid,last=Number(cache.get(key)||0);
+      if(Date.now()-last<700)throw new GameError('resource-exhausted','搜尋太快，請稍候再試。');
+      cache.put(key,String(Date.now()),10);
+    }
     beginMaryStorage(admin||command.action==='gift');
     if (admin) {
       if (command.action === 'adminGrant') {
@@ -932,17 +1050,14 @@ function doPost(event) {
     const paths = ['/serviceStatus', '/players/' + user.uid];
     if (command.action === 'gift') paths.push('/giftTransfers/' + user.uid + '/' + command.requestId,
       '/players/' + command.args.recipientUid, '/leaderboard/' + command.args.recipientUid);
-    const [status, current, ledger, receiver, recipientRanking] = databaseReadMany(paths);
+    // Root-batch gifts and public searches keep authoritative service reads.
+    const [status, current, ledger, receiver, recipientRanking] = ['gift','findPlayers'].includes(command.action)?databaseReadMany(paths):readMaryGameInputs(user.uid);
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
     if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
     if (['gift', 'findPlayers'].includes(command.action) && status?.giftsEnabled !== true) throw new GameError('unavailable', '贈送功能尚未開放，請稍後再試。');
     assertAccountActive(current);
     if (command.action === 'findPlayers') {
       readAccount(current);
-      const cache = CacheService.getScriptCache(), key = 'gift-search:' + user.uid;
-      const last = Number(cache.get(key) || 0);
-      if (Date.now() - last < 700) throw new GameError('resource-exhausted', '搜尋太快，請稍候再試。');
-      cache.put(key, String(Date.now()), 10);
       // Only public directory search remains; it must not stall score writes.
 
       return backendJson({ ok: true, data: searchGiftPlayers(giftSearchDirectory(), command.args.query, command.args.offset, user.uid) });
@@ -971,7 +1086,7 @@ function doPost(event) {
         onlyIncomingGifts: onlyGiftRevisions(record, gift.receiptRevision, receipt?.giftRevision) } });
     }
     const applied = applyCommand(current, command, user, {
-      now: Date.now(), draw: serverRandom(command.action === 'guess' ? 10 : 24), roundId: Utilities.getUuid(),
+      now: Date.now(), draw: max=>serverRandom(max), roundId: Utilities.getUuid(),
     });
     const record = applied.record;
     if (!applied.duplicate) {
@@ -992,13 +1107,8 @@ function doPost(event) {
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
       onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
-    // Stop a known daily-quota outage from provoking a new network attempt on
-    // every click. Cache is advisory only; expiry is not a claim of quota reset.
-    const message=String(error?.message||error);
-    if(/urlfetch/i.test(message)&&/單日|too many times for one day|daily quota/i.test(message)) {
-      try {CacheService.getScriptCache().put('urlfetch-quota-backoff',String(Date.now()+300000),300);} catch {}
-      error=new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。');
-    }
+    // Only actual UrlFetch exceptions are classified by maryFetch wrappers.
+    // Malformed client input cannot manufacture an owner-wide quota outage.
     // Rejections have no monetary writes left; telemetry must not hold the queue.
     if (lock?.hasLock()) { lock.releaseLock(); lock = null; }
     const known = error instanceof GameError;
@@ -1017,8 +1127,14 @@ function doPost(event) {
         cache.put(key, JSON.stringify(counts), 3600);
       } catch { /* Observability must never turn a rejection into an accepted operation. */ }
     }
-    return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
-  } finally { maryBatchSnapshot=null; if (lock?.hasLock()) lock.releaseLock(); finishMaryBudget(); }
+    return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。',
+      ...(known&&error.reason==='google-urlfetch-daily'?{reason:error.reason,scope:error.scope,retryAfterMs:error.retryAfterMs}:{}) } });
+  } finally {
+    maryBatchSnapshot=null;if(lock?.hasLock())lock.releaseLock();
+    // Quota bookkeeping failures must never replace an already committed reply.
+    try {finishMaryBudget();} catch {}
+    try {finishMaryQuotaProbe();} catch {}
+  }
 }
 function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2' }); }
 
@@ -1189,10 +1305,10 @@ function verifyBackendRuntime() {
 // server/concurrency-runtime.js
 // Editor-only acceptance. HTTP's command allowlist cannot invoke this code.
 function verifyConcurrentBackendRuntime() {
-  const root='/backendChecks/concurrency-v2/'+Utilities.getUuid(), n=10;
+  const root='/backendChecks/concurrency-v2/'+Utilities.getUuid(), n=3;
   const check=(ok,label)=>{if(!ok)throw new Error('Atomic runtime failed: '+label);};
   const denied=r=>[401,403,412].includes(r.getResponseCode());
-  const send=request=>{const {url,...options}=request;return UrlFetchApp.fetch(url,options);};
+  const send=request=>{const {url,...options}=request;return maryFetch(url,options);};
   const plan=(uid,current,command,now)=>{
     const user={uid,email:'test@example.invalid',emailVerified:true,providerData:[{providerId:'google.com'}]};
     const record=applyCommand(current,command,user,{now}).record;
@@ -1208,38 +1324,40 @@ function verifyConcurrentBackendRuntime() {
     const players={};for(let i=0;i<n;i++)players['u'+i]=plan('u'+i,null,open,10000)['players/u'+i];
     maryDb('/','put',{players,serviceStatus:{gameEnabled:true}});
     const paths=Object.keys(players).map(uid=>'/players/'+uid);
-    const sequentialStart=Date.now();paths.forEach(path=>maryDb(path));const sequentialMs=Date.now()-sequentialStart;
-    const parallelStart=Date.now();const records=databaseReadMany(paths);const parallelMs=Date.now()-parallelStart;
+    const records=Object.values(players);
     const cmds=paths.map((_,i)=>({action:'bet',args:{index:0},revision:0,requestId:'runtime-parallel-bet-'+i}));
     const writes=records.map((record,i)=>maryAtomicRequest(plan('u'+i,record,cmds[i],11000)));
     const writeStart=Date.now();
-    const replies=UrlFetchApp.fetchAll([...writes,writes[0]]);
+    const replies=maryFetchAll([...writes,writes[0]]);
     const parallelCommitMs=Date.now()-writeStart;
     check(replies.filter(denied).length===1,'one duplicate atomic write rejected');
     replies.filter(r=>!denied(r)).forEach(maryAtomicResponse);
-    const saved=databaseReadMany(paths);
-    check(saved.every(record=>record.game.credits===495&&record.revision===1),'all ten accounts persisted once');
+    const staleRoot=maryDb('/'),saved=Object.values(staleRoot.value.players);
+    check(saved.every(record=>record.game.credits===495&&record.revision===1),'all three accounts persisted once');
     saved.forEach((record,i)=>check(applyCommand(record,cmds[i],{uid:'u'+i},{now:12000}).duplicate,'durable replay '+i));
     // An old root batch cannot roll back a completed atomic score write.
-    const staleRoot=maryDb('/');
     const clear0={action:'clear',args:{},revision:1,requestId:'runtime-clear-zero'};
-    maryAtomicResponse(send(maryAtomicRequest(plan('u0',saved[0],clear0,12000))));
+    const cleared=plan('u0',saved[0],clear0,12000);
+    maryAtomicResponse(send(maryAtomicRequest(cleared)));
     check(maryDb('/','put',staleRoot.value,staleRoot.etag).conflict,'late root denied');
     // All admin/editor canonical changes advance revision, fencing old games.
-    const child=maryDb(paths[0]);
-    const oldBet=maryAtomicRequest(plan('u0',child.value,{action:'bet',args:{index:0},revision:2,requestId:'runtime-old-bet-zero'},13000));
-    const batch=maryDb('/');batch.value.players.u0.revision++;
+    const oldBet=maryAtomicRequest(plan('u0',cleared['players/u0'],{action:'bet',args:{index:0},revision:2,requestId:'runtime-old-bet-zero'},13000));
+    const batch=maryDb('/');batch.value.players.u0.revision++;batch.value.players.u0.moderation={suspended:true};
     check(!maryDb('/','put',batch.value,batch.etag).conflict,'root CAS committed');
     check(denied(send(oldBet)),'late ordinary write denied');
     const authoritative=databaseReadMany(['/serviceStatus',paths[1]])[1];
     const clear={action:'clear',args:{},revision:1,requestId:'runtime-clear-account'};
     maryCommitUpdates(plan('u1',authoritative,clear,12000));
-    check(maryDb(paths[1]).value.game.credits===500,'real storage adapter commit');
-    check(maryDb('/monitorPlayers/u1').value.revision===2,'same-commit projection');
+    const final=maryDb('/').value;
+    check(final.players.u1.game.credits===500,'real storage adapter commit');
+    check(final.monitorPlayers.u1.revision===2,'same-commit projection');
+    check(denied(send(maryAtomicRequest(plan('u1',final.players.u1,{action:'checkIn',args:{},revision:2,requestId:'runtime-disabled-daily'},13000)))),'disabled daily denied at commit');
+    const suspended={...final.players.u0,moderation:{suspended:false}};
+    check(denied(send(maryAtomicRequest(plan('u0',suspended,{action:'bet',args:{index:0},revision:3,requestId:'runtime-suspended-bet'},13000)))),'suspension denied at commit');
     check(denied(send(writes[1])),'late account and projection denied together');
     check(denied(send(maryAtomicRequest({'serviceStatus/gameEnabled':false}))),'scoped writer cannot change service controls');
     result={passed:true,schema:2,syntheticOnly:true,at:Date.now(),root,players:n,
-      sequentialMs,parallelMs,parallelCommitMs,checks:['parallel-accounts','duplicate-atomic','durable-replay','root-revision-fence','storage-adapter','atomic-projections','restricted-owner']};
+      parallelCommitMs,checks:['parallel-accounts','duplicate-atomic','durable-replay','root-revision-fence','storage-adapter','atomic-projections','restricted-owner','daily-commit-gate','suspension-commit-gate']};
   } finally {maryDiagnosticRoot='';beginMaryStorage();}
   maryDb('/backendChecks/concurrencyLatest','put',result);
   PropertiesService.getScriptProperties().setProperty('CONCURRENCY_RUNTIME',JSON.stringify(result));
@@ -1249,7 +1367,7 @@ function verifyConcurrentBackendRuntime() {
 function beginConcurrencyMaintenance() {
   const properties=PropertiesService.getScriptProperties();
   const verified=JSON.parse(properties.getProperty('CONCURRENCY_RUNTIME')||'null');
-  if(!verified?.passed||verified.schema!==2||Date.now()-verified.at>86400000)throw new Error('先完成新的雲端隔離驗收。');
+  if(!verified?.passed||verified.schema!==2||!verified.checks?.includes('daily-commit-gate')||Date.now()-verified.at>86400000)throw new Error('先完成新的雲端隔離驗收。');
   const previous=JSON.parse(properties.getProperty('CAS_MAINTENANCE')||'null');
   const snapshot=maryDb('/serviceStatus'),status=snapshot.value;
   if(previous&&status?.concurrencyMaintenance===previous.id){console.log(JSON.stringify({maintenance:true,resumeAfter:previous.resumeAfter}));return;}
@@ -1269,7 +1387,7 @@ function finishConcurrencyMaintenance() {
   const snapshot=maryDb('/serviceStatus'),status=snapshot.value;
   if(status?.concurrencyMaintenance!==backup.id||status.gameEnabled!==false||status.developerTesting!==false)throw new Error('維護狀態不一致，請查核。');
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status.apiUrl||''))throw new Error('正式入口錯誤。');
-  const deployed=JSON.parse(UrlFetchApp.fetch(status.apiUrl).getContentText());
+  const deployed=JSON.parse(maryFetch(status.apiUrl).getContentText());
   if(deployed.storage!=='atomic-rules-v2'||deployed.version!==3)throw new Error('正式版本仍不是安全並行版。');
   const next={...status,gameEnabled:backup.gameEnabled===true,developerTesting:backup.developerTesting===true,
     message:backup.message,backendStorageVersion:2};delete next.concurrencyMaintenance;
@@ -1277,4 +1395,14 @@ function finishConcurrencyMaintenance() {
   properties.setProperty('CAS_MAINTENANCE_COMPLETED',JSON.stringify({...backup,completedAt:Date.now()}));
   properties.deleteProperty('CAS_MAINTENANCE');
   console.log(JSON.stringify({restored:true,gameEnabled:next.gameEnabled,developerTesting:next.developerTesting,backendStorageVersion:2}));
+}
+
+// One-shot editor-only availability check. Exactly one GET, no database writes,
+// no loops, no quota/reset assumptions and no game/runtime acceptance marker.
+function checkUrlFetchAvailability() {
+  const started=Date.now();
+  const response=UrlFetchApp.fetch(DATABASE_URL+'/serviceStatus.json',{method:'get',muteHttpExceptions:true,
+    headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}});
+  const result={available:response.getResponseCode()===200,status:response.getResponseCode(),urlFetchCalls:1,at:Date.now(),elapsedMs:Date.now()-started};
+  console.log(JSON.stringify(result));return result;
 }

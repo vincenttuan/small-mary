@@ -117,6 +117,16 @@ try {
   playing=await read('players/fullgame');assert.equal(playing.game.bonus,200);checks++;
   await passes(update(ref(writer),plan('fullgame',playing,command('collect',2),118000)));
   assert.equal((await read('players/fullgame')).game.credits,695);checks++;
+  playing=await read('players/fullgame');
+  const daily=plan('fullgame',playing,command('checkIn',3),124000);
+  await fails(update(ref(writer),daily)); // Commit gate reads current daily flag.
+  await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),'serviceStatus/dailyCheckInEnabled'),true));
+  await passes(update(ref(writer),daily));
+  playing=await read('players/fullgame');
+  const lateSound=plan('fullgame',playing,command('sound',4,{enabled:false}),130000);
+  await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),'players/fullgame/moderation'),{suspended:true}));
+  await fails(update(ref(writer),lateSound));
+  assert.equal((await read('players/fullgame')).revision,4);checks++;
   console.log(`PASS ${checks} atomic-rules assertions; no production data or rules changed`);
 } finally {await env.cleanup();}
 
