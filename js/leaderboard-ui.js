@@ -1,4 +1,4 @@
-import { countryLabel, googleAvatar } from './leaderboard.js?v=88d697685c9b503c';
+import { countryLabel, googleAvatar } from './leaderboard.js?v=38f902359a0b7c93';
 
 export function setupLeaderboard({ document, onVisibility = () => {} }) {
   const $ = id => document.getElementById(id);
