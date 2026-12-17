@@ -143,6 +143,12 @@ function initializeMonitor() {
       record.monitorMeta = { ...record.monitorMeta, sources: events.filter(e=>e.at >= accountingBaseline.at).reduce(addSourceEvent, newSources(record)), events: events.slice(-20),
         lastActivity: events.at(-1)?.at || record.engine?.lastActionAt || record.createdAt,
         lastRound: events.filter(e => ['playSelection', 'spinSelection', 'spin', 'continuePlay', 'settle', 'guess'].includes(e.action)).at(-1) || null };
+      // Every canonical mutation advances revision, including editor metadata.
+      // A late gameplay PATCH must not overwrite a newer bootstrap snapshot.
+      record.revision++;
+      if(!Number.isSafeInteger(record.revision))throw new GameError('out-of-range','帳戶版本已達上限。');
+      updates['players/' + uid + '/revision'] = record.revision;
+      updates['leaderboard/' + uid + '/revision'] = record.revision;
       updates['monitorPlayers/' + uid] = monitorProjection(record, profiles[uid]);
       for (const [key, event] of Object.entries(audit[uid] || {})) if (['gift-send','gift-receive'].includes(event.action)) updates['monitorTransfers/' + uid + '/' + key] = event;
       updates['players/' + uid + '/monitorMeta'] = record.monitorMeta;

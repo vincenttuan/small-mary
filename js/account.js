@@ -1,11 +1,11 @@
-import { createArcadeAuth } from './arcade-auth.js?v=88d697685c9b503c';
-import { readAccount, isDeveloper } from './account-state.js?v=88d697685c9b503c';
-import { rankLeaderboard } from './leaderboard.js?v=88d697685c9b503c';
-import { createAccountStream } from './account-stream.js?v=88d697685c9b503c';
-import { sendBackend } from './backend-transport.js?v=88d697685c9b503c';
-import { createCooldownGate } from './cooldown-gate.js?v=88d697685c9b503c';
-import { createCommandConfirmation } from './command-confirmation.js?v=88d697685c9b503c';
-import { createPresence } from './presence.js?v=88d697685c9b503c';
+import { createArcadeAuth } from './arcade-auth.js?v=0be6289e8b46834c';
+import { readAccount, isDeveloper } from './account-state.js?v=0be6289e8b46834c';
+import { rankLeaderboard } from './leaderboard.js?v=0be6289e8b46834c';
+import { createAccountStream } from './account-stream.js?v=0be6289e8b46834c';
+import { sendBackend } from './backend-transport.js?v=0be6289e8b46834c';
+import { createCooldownGate } from './cooldown-gate.js?v=0be6289e8b46834c';
+import { createCommandConfirmation } from './command-confirmation.js?v=0be6289e8b46834c';
+import { createPresence } from './presence.js?v=0be6289e8b46834c';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';

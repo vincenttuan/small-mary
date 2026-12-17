@@ -1,4 +1,4 @@
-import { BOARD, SYMBOLS } from './core.js?v=88d697685c9b503c';
+import { BOARD, SYMBOLS } from './core.js?v=0be6289e8b46834c';
 export const actionNames = {open:'登入存檔',bet:'押注',clear:'清除押注',repeat:'重複押注',spin:'Spin',spinSelection:'Spin',playSelection:'Spin',continuePlay:'免費再轉',settle:'結算',guess:'比大小',collect:'收分',checkIn:'每日領取',sound:'音效設定','gift-send':'贈送分數','gift-receive':'收到分數',suspend:'暫停帳號',resume:'恢復帳號','admin-reopening-grant':'系統補分'};
 export function betLabel(bets) { return (Array.isArray(bets) ? bets : []).map((n,i) => n ? `${SYMBOLS[i]?.name || '?'} ${n} 次` : '').filter(Boolean).join('、') || '無押注'; }
 export function resultLabel(event) {

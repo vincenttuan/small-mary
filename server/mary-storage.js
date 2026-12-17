@@ -1,5 +1,5 @@
 // Every canonical Mary write is fenced against delayed requests. Ordinary play
-// uses one account ETag. Rare legacy gift/admin batches retain all-or-nothing
+// uses an atomic rules-guarded PATCH. Rare legacy gift/admin batches retain all-or-nothing
 // semantics with a root ETag captured BEFORE planning (never a fresh write tag).
 let maryBatchSnapshot=null,maryAccountTags={},maryDiagnosticRoot="";
 function maryPath(path) { return maryDiagnosticRoot + path; }
@@ -34,27 +34,26 @@ function maryDb(path,method='get',value,etag) {
   const {url,...options}=maryRequest(path,method,value,etag);
   return maryResponse(UrlFetchApp.fetch(url,options));
 }
-function maryPublishProjections(updates) {
-  let pending=Object.entries(updates);
-  for(let attempt=0;attempt<3&&pending.length;attempt++) {
-    countMaryFetch(pending.length);
-    const snapshots=UrlFetchApp.fetchAll(pending.map(([path])=>maryRequest('/'+path))).map(maryResponse);
-    const writes=[];
-    pending.forEach(([path,value],index)=>{
-      const snapshot=snapshots[index];
-      if(value?.revision!==undefined&&snapshot.value?.revision>=value.revision)return;
-      if(JSON.stringify(snapshot.value)===JSON.stringify(value))return;
-      if(!snapshot.etag)throw new GameError('unavailable','缺少顯示資料版本。');
-      writes.push({path,value,request:maryRequest('/'+path,'put',value,snapshot.etag)});
-    });
-    if(!writes.length)return;
-    countMaryFetch(writes.length);
-    const results=UrlFetchApp.fetchAll(writes.map(write=>write.request)).map(maryResponse);
-    pending=writes.filter((_,index)=>results[index].conflict).map(({path,value})=>[path,value]);
+// This owner request deliberately opts into Rules. No player is given the
+// server claim; the OAuth token stays exclusively in Apps Script.
+function maryAtomicRequest(updates) {
+  const token={server_write:true};
+  if(maryDiagnosticRoot) {
+    const match=/^\/backendChecks\/concurrency-v2\/([A-Za-z0-9_-]+)$/.exec(maryDiagnosticRoot);
+    if(!match)throw new GameError('internal','診斷寫入範圍錯誤。');
+    token.diagnostic_run=match[1];
   }
-  if(pending.length)throw new GameError('unavailable','分數已儲存，顯示資料將於重試時補齊。');
+  const auth=encodeURIComponent(JSON.stringify({uid:'small-mary-backend-v1',token}));
+  return {url:DATABASE_URL+maryPath('/')+'.json?print=silent&auth_variable_override='+auth,
+    method:'patch',contentType:'application/json',muteHttpExceptions:true,
+    headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},payload:JSON.stringify(updates)};
 }
-function maryPublishProjection(path,value) { maryPublishProjections({[path]:value}); }
+function maryAtomicResponse(response) {
+  // A denied atomic write has no partial effects. Keep the original command ID
+  // even when a racing attempt may already have committed the same command.
+  if([401,403,412].includes(response.getResponseCode()))throw new GameError('aborted','帳戶或服務狀態已更新，請重試原操作。');
+  return databaseResponse(response);
+}
 function maryCommitUpdates(updates) {
   if(maryBatchSnapshot) {
     const root=JSON.parse(JSON.stringify(maryBatchSnapshot.value||{}));
@@ -66,22 +65,13 @@ function maryCommitUpdates(updates) {
   }
   const accounts=Object.keys(updates).filter(path=>path.startsWith('players/'));
   if(accounts.length!==1||accounts[0].split('/').length!==2)throw new GameError('internal','多帳戶更新必須使用批次版本保護。');
-  const path=accounts[0],etag=maryAccountTags['/'+path];
-  if(!etag)throw new GameError('unavailable','缺少讀取時的帳戶版本，未寫入分數。');
-  if(maryDb('/'+path,'put',updates[path],etag).conflict)throw new GameError('aborted','帳戶已更新，請重試原操作。');
+  const path=accounts[0];
+  if(!maryAccountTags['/'+path])throw new GameError('unavailable','缺少讀取時的帳戶版本，未寫入分數。');
+  const {url,...options}=maryAtomicRequest(updates);
+  countMaryFetch(1);
+  const result=maryAtomicResponse(UrlFetchApp.fetch(url,options));
   delete maryAccountTags['/'+path];
-  maryPublishProjections(Object.fromEntries(Object.entries(updates).filter(([key])=>key!==path)));
-  return null;
-}
-function repairMaryProjections(record,user,requestId) {
-  if(!record?.engine?.lastEvent)return;
-  const event=(record.monitorMeta?.events||[]).find(item=>item.requestId===requestId)||
-    (record.engine.lastEvent.requestId===requestId?record.engine.lastEvent:null);
-  // Replay repairs the committed event; no score mutation or new reward.
-  const updates={['monitorPlayers/'+user.uid]:monitorProjection({...record},rankingEntry(user,record)),
-    ['leaderboard/'+user.uid]:rankingEntry(user,record)};
-  if(event)updates['auditEvents/'+user.uid+'/'+event.requestId]=event;
-  maryPublishProjections(updates);
+  return result;
 }
 
 // Only Properties counters use ScriptLock. No external HTTP while it is held.

@@ -287,7 +287,7 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
     return { record: original, result: receipt.result, duplicate: true, receiptRevision: receipt.revision };
   }
   if (!oldEngine && action !== 'open') fail('failed-precondition', '請重新登入以升級安全存檔。');
-  if (action !== 'open' && command.revision !== original.revision) fail('aborted', '其他分頁已更新存檔，請依最新餘額重新操作。');
+  if (action !== 'open' && command.revision !== original.revision) fail('revision-conflict', '其他分頁已更新存檔，原操作版本已過期；請確認最新餘額後重新操作。');
   if (oldEngine && now - oldEngine.lastActionAt < 100) fail('resource-exhausted', '操作太快，請稍後再試。');
   if (!['open', 'sound'].includes(action) && now < (oldEngine?.lockedUntil || 0)) fail('failed-precondition', '請等本次 Run 播放完畢。');
   const game = readAccount(original);
@@ -371,6 +371,7 @@ function applyCommand(current, command, user, { now = Date.now(), draw, roundId 
   return { record: { ...original, revision, game, engine, ...(checkIn ? { dailyCheckIn: checkIn } : {}) }, result, duplicate: false, receiptRevision: revision };
 }
 
+
 // server/gifts.js
 
 const giftFail = (code, message) => { throw new GameError(code, message); };
@@ -410,7 +411,7 @@ function planGift(sender, receiver, command, user, recipientProfile, ledger, now
   if (!sender || sender.engine?.version !== 2 || !receiver || receiver.engine?.version !== 2) giftFail('failed-precondition', '雙方須先登入遊戲建立安全存檔。');
   if (sender.engine.receipts?.[command.requestId]) giftFail('already-exists', '操作編號已使用，請重新操作。');
   const from = readAccount(sender), to = readAccount(receiver);
-  if (sender.revision !== command.revision) giftFail('aborted', '積分已變更，請核對最新積分再確認贈送。');
+  if (sender.revision !== command.revision) giftFail('revision-conflict', '已核對最新積分，原贈送版本已過期；請重新確認。');
   if (now - sender.engine.lastActionAt < 100) giftFail('resource-exhausted', '操作太快，請稍後重試。');
   if (now < sender.engine.lockedUntil || from.pending || from.bonus || from.reservedBet || from.bets.some(Boolean)) giftFail('failed-precondition', '請先完成本局、收分或清除押注，再贈送。');
   if (amount > from.credits) giftFail('failed-precondition', '可用分數不足，請調整贈送分數。');
@@ -584,6 +585,12 @@ function initializeMonitor() {
       record.monitorMeta = { ...record.monitorMeta, sources: events.filter(e=>e.at >= accountingBaseline.at).reduce(addSourceEvent, newSources(record)), events: events.slice(-20),
         lastActivity: events.at(-1)?.at || record.engine?.lastActionAt || record.createdAt,
         lastRound: events.filter(e => ['playSelection', 'spinSelection', 'spin', 'continuePlay', 'settle', 'guess'].includes(e.action)).at(-1) || null };
+      // Every canonical mutation advances revision, including editor metadata.
+      // A late gameplay PATCH must not overwrite a newer bootstrap snapshot.
+      record.revision++;
+      if(!Number.isSafeInteger(record.revision))throw new GameError('out-of-range','帳戶版本已達上限。');
+      updates['players/' + uid + '/revision'] = record.revision;
+      updates['leaderboard/' + uid + '/revision'] = record.revision;
       updates['monitorPlayers/' + uid] = monitorProjection(record, profiles[uid]);
       for (const [key, event] of Object.entries(audit[uid] || {})) if (['gift-send','gift-receive'].includes(event.action)) updates['monitorTransfers/' + uid + '/' + key] = event;
       updates['players/' + uid + '/monitorMeta'] = record.monitorMeta;
@@ -655,7 +662,7 @@ function verifyReopeningReward(players, rankings, campaign) {
 
 // server/mary-storage.js
 // Every canonical Mary write is fenced against delayed requests. Ordinary play
-// uses one account ETag. Rare legacy gift/admin batches retain all-or-nothing
+// uses an atomic rules-guarded PATCH. Rare legacy gift/admin batches retain all-or-nothing
 // semantics with a root ETag captured BEFORE planning (never a fresh write tag).
 let maryBatchSnapshot=null,maryAccountTags={},maryDiagnosticRoot="";
 function maryPath(path) { return maryDiagnosticRoot + path; }
@@ -690,27 +697,26 @@ function maryDb(path,method='get',value,etag) {
   const {url,...options}=maryRequest(path,method,value,etag);
   return maryResponse(UrlFetchApp.fetch(url,options));
 }
-function maryPublishProjections(updates) {
-  let pending=Object.entries(updates);
-  for(let attempt=0;attempt<3&&pending.length;attempt++) {
-    countMaryFetch(pending.length);
-    const snapshots=UrlFetchApp.fetchAll(pending.map(([path])=>maryRequest('/'+path))).map(maryResponse);
-    const writes=[];
-    pending.forEach(([path,value],index)=>{
-      const snapshot=snapshots[index];
-      if(value?.revision!==undefined&&snapshot.value?.revision>=value.revision)return;
-      if(JSON.stringify(snapshot.value)===JSON.stringify(value))return;
-      if(!snapshot.etag)throw new GameError('unavailable','缺少顯示資料版本。');
-      writes.push({path,value,request:maryRequest('/'+path,'put',value,snapshot.etag)});
-    });
-    if(!writes.length)return;
-    countMaryFetch(writes.length);
-    const results=UrlFetchApp.fetchAll(writes.map(write=>write.request)).map(maryResponse);
-    pending=writes.filter((_,index)=>results[index].conflict).map(({path,value})=>[path,value]);
+// This owner request deliberately opts into Rules. No player is given the
+// server claim; the OAuth token stays exclusively in Apps Script.
+function maryAtomicRequest(updates) {
+  const token={server_write:true};
+  if(maryDiagnosticRoot) {
+    const match=/^\/backendChecks\/concurrency-v2\/([A-Za-z0-9_-]+)$/.exec(maryDiagnosticRoot);
+    if(!match)throw new GameError('internal','診斷寫入範圍錯誤。');
+    token.diagnostic_run=match[1];
   }
-  if(pending.length)throw new GameError('unavailable','分數已儲存，顯示資料將於重試時補齊。');
+  const auth=encodeURIComponent(JSON.stringify({uid:'small-mary-backend-v1',token}));
+  return {url:DATABASE_URL+maryPath('/')+'.json?print=silent&auth_variable_override='+auth,
+    method:'patch',contentType:'application/json',muteHttpExceptions:true,
+    headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},payload:JSON.stringify(updates)};
 }
-function maryPublishProjection(path,value) { maryPublishProjections({[path]:value}); }
+function maryAtomicResponse(response) {
+  // A denied atomic write has no partial effects. Keep the original command ID
+  // even when a racing attempt may already have committed the same command.
+  if([401,403,412].includes(response.getResponseCode()))throw new GameError('aborted','帳戶或服務狀態已更新，請重試原操作。');
+  return databaseResponse(response);
+}
 function maryCommitUpdates(updates) {
   if(maryBatchSnapshot) {
     const root=JSON.parse(JSON.stringify(maryBatchSnapshot.value||{}));
@@ -722,22 +728,13 @@ function maryCommitUpdates(updates) {
   }
   const accounts=Object.keys(updates).filter(path=>path.startsWith('players/'));
   if(accounts.length!==1||accounts[0].split('/').length!==2)throw new GameError('internal','多帳戶更新必須使用批次版本保護。');
-  const path=accounts[0],etag=maryAccountTags['/'+path];
-  if(!etag)throw new GameError('unavailable','缺少讀取時的帳戶版本，未寫入分數。');
-  if(maryDb('/'+path,'put',updates[path],etag).conflict)throw new GameError('aborted','帳戶已更新，請重試原操作。');
+  const path=accounts[0];
+  if(!maryAccountTags['/'+path])throw new GameError('unavailable','缺少讀取時的帳戶版本，未寫入分數。');
+  const {url,...options}=maryAtomicRequest(updates);
+  countMaryFetch(1);
+  const result=maryAtomicResponse(UrlFetchApp.fetch(url,options));
   delete maryAccountTags['/'+path];
-  maryPublishProjections(Object.fromEntries(Object.entries(updates).filter(([key])=>key!==path)));
-  return null;
-}
-function repairMaryProjections(record,user,requestId) {
-  if(!record?.engine?.lastEvent)return;
-  const event=(record.monitorMeta?.events||[]).find(item=>item.requestId===requestId)||
-    (record.engine.lastEvent.requestId===requestId?record.engine.lastEvent:null);
-  // Replay repairs the committed event; no score mutation or new reward.
-  const updates={['monitorPlayers/'+user.uid]:monitorProjection({...record},rankingEntry(user,record)),
-    ['leaderboard/'+user.uid]:rankingEntry(user,record)};
-  if(event)updates['auditEvents/'+user.uid+'/'+event.requestId]=event;
-  maryPublishProjections(updates);
+  return result;
 }
 
 // Only Properties counters use ScriptLock. No external HTTP while it is held.
@@ -889,6 +886,8 @@ function doPost(event) {
     if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
+    const quotaUntil=Number(CacheService.getScriptCache().get('urlfetch-quota-backoff')||0);
+    if(quotaUntil>Date.now())throw new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。');
     const user = verifyPlayer(payload.idToken);
     verifiedUser = user;
     const admin = ['moderate','adminGrant'].includes(payload.command?.action);
@@ -976,7 +975,7 @@ function doPost(event) {
     });
     const record = applied.record;
     if (!applied.duplicate) {
-      // Account CAS contains the authoritative event; projections are repairable.
+      // Rules verify the account version and commit scores + projections atomically.
       const updates = {};
       const ranking = rankingEntry(user, record), previousProfile = current?.monitorMeta?.profile;
       updates['monitorPlayers/' + user.uid] = monitorProjection(record, ranking, record.engine.lastEvent, user);
@@ -988,12 +987,18 @@ function doPost(event) {
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
       databaseRequest('/', 'patch', updates);
     }
-    if(applied.duplicate)repairMaryProjections(record,user,command.requestId);
     return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision,
       readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
       onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
+    // Stop a known daily-quota outage from provoking a new network attempt on
+    // every click. Cache is advisory only; expiry is not a claim of quota reset.
+    const message=String(error?.message||error);
+    if(/urlfetch/i.test(message)&&/單日|too many times for one day|daily quota/i.test(message)) {
+      try {CacheService.getScriptCache().put('urlfetch-quota-backoff',String(Date.now()+300000),300);} catch {}
+      error=new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。');
+    }
     // Rejections have no monetary writes left; telemetry must not hold the queue.
     if (lock?.hasLock()) { lock.releaseLock(); lock = null; }
     const known = error instanceof GameError;
@@ -1015,7 +1020,7 @@ function doPost(event) {
     return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
   } finally { maryBatchSnapshot=null; if (lock?.hasLock()) lock.releaseLock(); finishMaryBudget(); }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'account-cas-v1' }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2' }); }
 
 // server/reopening-admin.js
 // Editor-only administrator operations. doPost's allowlist exposes none of these.
@@ -1184,51 +1189,57 @@ function verifyBackendRuntime() {
 // server/concurrency-runtime.js
 // Editor-only acceptance. HTTP's command allowlist cannot invoke this code.
 function verifyConcurrentBackendRuntime() {
-  const root='/backendChecks/concurrency-'+Utilities.getUuid(), n=10;
-  const check=(ok,label)=>{if(!ok)throw new Error('CAS runtime failed: '+label);};
+  const root='/backendChecks/concurrency-v2/'+Utilities.getUuid(), n=10;
+  const check=(ok,label)=>{if(!ok)throw new Error('Atomic runtime failed: '+label);};
+  const denied=r=>[401,403,412].includes(r.getResponseCode());
+  const send=request=>{const {url,...options}=request;return UrlFetchApp.fetch(url,options);};
+  const plan=(uid,current,command,now)=>{
+    const user={uid,email:'test@example.invalid',emailVerified:true,providerData:[{providerId:'google.com'}]};
+    const record=applyCommand(current,command,user,{now}).record;
+    const ranking=rankingEntry(user,record);
+    return {['monitorPlayers/'+uid]:monitorProjection(record,ranking,record.engine.lastEvent,user),
+      ['players/'+uid]:record,['leaderboard/'+uid]:ranking,
+      ['auditEvents/'+uid+'/'+command.requestId]:record.engine.lastEvent};
+  };
   let result;
   maryBudget=null;maryFetchCount=0;maryDiagnosticRoot=root;beginMaryStorage();
   try {
-    const user={uid:'synthetic',email:'test@example.invalid',emailVerified:true,providerData:[{providerId:'google.com'}]};
-    const initial=applyCommand(null,{action:'open',args:{},requestId:'runtime-initial-account'},user,{now:10000}).record;
-    const players={};for(let i=0;i<n;i++)players['u'+i]=initial;
+    const open={action:'open',args:{},requestId:'runtime-initial-account'};
+    const players={};for(let i=0;i<n;i++)players['u'+i]=plan('u'+i,null,open,10000)['players/u'+i];
     maryDb('/','put',{players,serviceStatus:{gameEnabled:true}});
     const paths=Object.keys(players).map(uid=>'/players/'+uid);
     const sequentialStart=Date.now();paths.forEach(path=>maryDb(path));const sequentialMs=Date.now()-sequentialStart;
     const parallelStart=Date.now();const records=databaseReadMany(paths);const parallelMs=Date.now()-parallelStart;
     const cmds=paths.map((_,i)=>({action:'bet',args:{index:0},revision:0,requestId:'runtime-parallel-bet-'+i}));
-    const writes=records.map((record,i)=>{
-      const applied=applyCommand(record,cmds[i],user,{now:11000});
-      return maryRequest(paths[i],'put',applied.record,maryAccountTags[paths[i]]);
-    });
-    // Ten distinct users, plus a same-account duplicate racing with the first.
+    const writes=records.map((record,i)=>maryAtomicRequest(plan('u'+i,record,cmds[i],11000)));
     const writeStart=Date.now();
-    const replies=UrlFetchApp.fetchAll([...writes,writes[0]]).map(maryResponse);
+    const replies=UrlFetchApp.fetchAll([...writes,writes[0]]);
     const parallelCommitMs=Date.now()-writeStart;
-    check(replies.filter(r=>r.conflict).length===1,'exactly one duplicate CAS rejected');
+    check(replies.filter(denied).length===1,'one duplicate atomic write rejected');
+    replies.filter(r=>!denied(r)).forEach(maryAtomicResponse);
     const saved=databaseReadMany(paths);
     check(saved.every(record=>record.game.credits===495&&record.revision===1),'all ten accounts persisted once');
-    saved.forEach((record,i)=>check(applyCommand(record,cmds[i],user,{now:12000}).duplicate,'durable replay '+i));
-    // A late ancestor write and a late child write must fence each other.
-    const staleRoot=maryDb('/'),oldChild=maryDb(paths[0]);
-    const updated={...oldChild.value,probe:1};
-    check(!maryDb(paths[0],'put',updated,oldChild.etag).conflict,'child CAS committed');
+    saved.forEach((record,i)=>check(applyCommand(record,cmds[i],{uid:'u'+i},{now:12000}).duplicate,'durable replay '+i));
+    // An old root batch cannot roll back a completed atomic score write.
+    const staleRoot=maryDb('/');
+    const clear0={action:'clear',args:{},revision:1,requestId:'runtime-clear-zero'};
+    maryAtomicResponse(send(maryAtomicRequest(plan('u0',saved[0],clear0,12000))));
     check(maryDb('/','put',staleRoot.value,staleRoot.etag).conflict,'late root denied');
-    const root2=maryDb('/'),child2=maryDb(paths[0]);root2.value.players.u0.probe=2;
-    check(!maryDb('/','put',root2.value,root2.etag).conflict,'root CAS committed');
-    check(maryDb(paths[0],'put',child2.value,child2.etag).conflict,'late child denied');
+    // All admin/editor canonical changes advance revision, fencing old games.
+    const child=maryDb(paths[0]);
+    const oldBet=maryAtomicRequest(plan('u0',child.value,{action:'bet',args:{index:0},revision:2,requestId:'runtime-old-bet-zero'},13000));
+    const batch=maryDb('/');batch.value.players.u0.revision++;
+    check(!maryDb('/','put',batch.value,batch.etag).conflict,'root CAS committed');
+    check(denied(send(oldBet)),'late ordinary write denied');
     const authoritative=databaseReadMany(['/serviceStatus',paths[1]])[1];
     const clear={action:'clear',args:{},revision:1,requestId:'runtime-clear-account'};
-    const applied=applyCommand(authoritative,clear,user,{now:12000});
-    const projection=monitorProjection(applied.record,rankingEntry(user,applied.record),applied.record.engine.lastEvent,user);
-    maryCommitUpdates({[paths[1].slice(1)]:applied.record,'monitorPlayers/u1':projection,
-      'leaderboard/u1':rankingEntry(user,applied.record),'auditEvents/u1/runtime-clear-account':applied.record.engine.lastEvent});
+    maryCommitUpdates(plan('u1',authoritative,clear,12000));
     check(maryDb(paths[1]).value.game.credits===500,'real storage adapter commit');
-    const oldProjection=maryDb('/monitorPlayers/u1');
-    maryPublishProjections({'monitorPlayers/u1':{...projection,revision:3}});
-    check(maryDb('/monitorPlayers/u1','put',oldProjection.value,oldProjection.etag).conflict,'late projection denied');
-    result={passed:true,schema:1,syntheticOnly:true,at:Date.now(),root,players:n,
-      sequentialMs,parallelMs,parallelCommitMs,checks:['parallel-accounts','duplicate-cas','durable-replay','root-child-fence','storage-adapter','projection-fence']};
+    check(maryDb('/monitorPlayers/u1').value.revision===2,'same-commit projection');
+    check(denied(send(writes[1])),'late account and projection denied together');
+    check(denied(send(maryAtomicRequest({'serviceStatus/gameEnabled':false}))),'scoped writer cannot change service controls');
+    result={passed:true,schema:2,syntheticOnly:true,at:Date.now(),root,players:n,
+      sequentialMs,parallelMs,parallelCommitMs,checks:['parallel-accounts','duplicate-atomic','durable-replay','root-revision-fence','storage-adapter','atomic-projections','restricted-owner']};
   } finally {maryDiagnosticRoot='';beginMaryStorage();}
   maryDb('/backendChecks/concurrencyLatest','put',result);
   PropertiesService.getScriptProperties().setProperty('CONCURRENCY_RUNTIME',JSON.stringify(result));
@@ -1238,7 +1249,7 @@ function verifyConcurrentBackendRuntime() {
 function beginConcurrencyMaintenance() {
   const properties=PropertiesService.getScriptProperties();
   const verified=JSON.parse(properties.getProperty('CONCURRENCY_RUNTIME')||'null');
-  if(!verified?.passed||verified.schema!==1||Date.now()-verified.at>86400000)throw new Error('先完成新的雲端隔離驗收。');
+  if(!verified?.passed||verified.schema!==2||Date.now()-verified.at>86400000)throw new Error('先完成新的雲端隔離驗收。');
   const previous=JSON.parse(properties.getProperty('CAS_MAINTENANCE')||'null');
   const snapshot=maryDb('/serviceStatus'),status=snapshot.value;
   if(previous&&status?.concurrencyMaintenance===previous.id){console.log(JSON.stringify({maintenance:true,resumeAfter:previous.resumeAfter}));return;}
@@ -1259,11 +1270,11 @@ function finishConcurrencyMaintenance() {
   if(status?.concurrencyMaintenance!==backup.id||status.gameEnabled!==false||status.developerTesting!==false)throw new Error('維護狀態不一致，請查核。');
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status.apiUrl||''))throw new Error('正式入口錯誤。');
   const deployed=JSON.parse(UrlFetchApp.fetch(status.apiUrl).getContentText());
-  if(deployed.storage!=='account-cas-v1'||deployed.version!==3)throw new Error('正式版本仍不是安全並行版。');
+  if(deployed.storage!=='atomic-rules-v2'||deployed.version!==3)throw new Error('正式版本仍不是安全並行版。');
   const next={...status,gameEnabled:backup.gameEnabled===true,developerTesting:backup.developerTesting===true,
-    message:backup.message,backendStorageVersion:1};delete next.concurrencyMaintenance;
+    message:backup.message,backendStorageVersion:2};delete next.concurrencyMaintenance;
   if(maryDb('/serviceStatus','put',next,snapshot.etag).conflict)throw new Error('恢復時狀態已變更，請重試。');
   properties.setProperty('CAS_MAINTENANCE_COMPLETED',JSON.stringify({...backup,completedAt:Date.now()}));
   properties.deleteProperty('CAS_MAINTENANCE');
-  console.log(JSON.stringify({restored:true,gameEnabled:next.gameEnabled,developerTesting:next.developerTesting,backendStorageVersion:1}));
+  console.log(JSON.stringify({restored:true,gameEnabled:next.gameEnabled,developerTesting:next.developerTesting,backendStorageVersion:2}));
 }

@@ -109,6 +109,8 @@ function doPost(event) {
     if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
+    const quotaUntil=Number(CacheService.getScriptCache().get('urlfetch-quota-backoff')||0);
+    if(quotaUntil>Date.now())throw new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。');
     const user = verifyPlayer(payload.idToken);
     verifiedUser = user;
     const admin = ['moderate','adminGrant'].includes(payload.command?.action);
@@ -196,7 +198,7 @@ function doPost(event) {
     });
     const record = applied.record;
     if (!applied.duplicate) {
-      // Account CAS contains the authoritative event; projections are repairable.
+      // Rules verify the account version and commit scores + projections atomically.
       const updates = {};
       const ranking = rankingEntry(user, record), previousProfile = current?.monitorMeta?.profile;
       updates['monitorPlayers/' + user.uid] = monitorProjection(record, ranking, record.engine.lastEvent, user);
@@ -208,12 +210,18 @@ function doPost(event) {
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
       databaseRequest('/', 'patch', updates);
     }
-    if(applied.duplicate)repairMaryProjections(record,user,command.requestId);
     return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision,
       readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
       onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
+    // Stop a known daily-quota outage from provoking a new network attempt on
+    // every click. Cache is advisory only; expiry is not a claim of quota reset.
+    const message=String(error?.message||error);
+    if(/urlfetch/i.test(message)&&/單日|too many times for one day|daily quota/i.test(message)) {
+      try {CacheService.getScriptCache().put('urlfetch-quota-backoff',String(Date.now()+300000),300);} catch {}
+      error=new GameError('resource-exhausted','Google 免費連線額度暫時用盡，積分與未確認操作已保留，請稍後再試。');
+    }
     // Rejections have no monetary writes left; telemetry must not hold the queue.
     if (lock?.hasLock()) { lock.releaseLock(); lock = null; }
     const known = error instanceof GameError;
@@ -235,4 +243,4 @@ function doPost(event) {
     return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
   } finally { maryBatchSnapshot=null; if (lock?.hasLock()) lock.releaseLock(); finishMaryBudget(); }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'account-cas-v1' }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2' }); }

@@ -1,4 +1,4 @@
-import { SYMBOLS, BOARD } from './core.js?v=88d697685c9b503c';
+import { SYMBOLS, BOARD } from './core.js?v=0be6289e8b46834c';
 
 // Descriptive frequency only: no access to pending draws, balances or commands.
 export function predictHistory(history) {

@@ -50,7 +50,7 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
     return { record: original, result: receipt.result, duplicate: true, receiptRevision: receipt.revision };
   }
   if (!oldEngine && action !== 'open') fail('failed-precondition', '請重新登入以升級安全存檔。');
-  if (action !== 'open' && command.revision !== original.revision) fail('aborted', '其他分頁已更新存檔，請依最新餘額重新操作。');
+  if (action !== 'open' && command.revision !== original.revision) fail('revision-conflict', '其他分頁已更新存檔，原操作版本已過期；請確認最新餘額後重新操作。');
   if (oldEngine && now - oldEngine.lastActionAt < 100) fail('resource-exhausted', '操作太快，請稍後再試。');
   if (!['open', 'sound'].includes(action) && now < (oldEngine?.lockedUntil || 0)) fail('failed-precondition', '請等本次 Run 播放完畢。');
   const game = readAccount(original);
@@ -133,3 +133,4 @@ export function applyCommand(current, command, user, { now = Date.now(), draw, r
     baseline: oldEngine?.baseline || { at: now, credits: before.credits, bonus: before.bonus, legacy: current !== null } };
   return { record: { ...original, revision, game, engine, ...(checkIn ? { dailyCheckIn: checkIn } : {}) }, result, duplicate: false, receiptRevision: revision };
 }
+

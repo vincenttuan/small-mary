@@ -1,0 +1,114 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "monitorPlayers": {
+      ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'",
+      "$uid": {
+        ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && newData.exists() && newData.child('revision').val() === newData.parent().parent().child('players').child($uid).child('revision').val() && (!data.exists() || newData.child('revision').val() >= data.child('revision').val()) && newData.child('credits').val() === newData.parent().parent().child('players').child($uid).child('game/credits').val() && newData.child('bonus').val() === newData.parent().parent().child('players').child($uid).child('game/bonus').val()"
+      }
+    },
+    "monitorAlerts": {
+      ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'"
+    },
+    "adminAudit": {
+      "$request": {
+        ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'"
+      }
+    },
+    "presence": {
+      ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'",
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com'",
+        "$slot": {
+          ".write": "auth != null && auth.uid == $uid && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com' && $slot.matches(/^[0-7]$/)",
+          ".validate": "newData.hasChildren(['session','bets','visibility','at'])",
+          "session": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16,80}$/)"
+          },
+          "bets": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,2}(,[0-9]{1,2}){7}$/)"
+          },
+          "visibility": {
+            ".validate": "newData.val() == 'visible' || newData.val() == 'hidden'"
+          },
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() >= now - 3000 && newData.val() <= now + 1000 && (!data.exists() || newData.val() >= data.val() + 1000)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "auditEvents": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'at' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 50",
+        ".indexOn": [
+          "at"
+        ],
+        "$request": {
+          ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && !data.exists() && newData.exists() && newData.child('requestId').val() === $request && newData.parent().parent().parent().child('players').child($uid).child('engine/lastEvent/requestId').val() === $request && newData.child('revision').val() === newData.parent().parent().parent().child('players').child($uid).child('revision').val() && newData.child('after/credits').val() === newData.parent().parent().parent().child('players').child($uid).child('game/credits').val() && newData.child('after/bonus').val() === newData.parent().parent().parent().child('players').child($uid).child('game/bonus').val() && newData.child('after/reservedBet').val() === newData.parent().parent().parent().child('players').child($uid).child('game/reservedBet').val()"
+        }
+      }
+    },
+    "monitorTransfers": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email == 'vincenttuan@gmail.com' && auth.token.email_verified == true && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'at' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 50",
+        ".indexOn": [
+          "at"
+        ]
+      }
+    },
+    "serviceStatus": {
+      ".read": true,
+      ".write": false
+    },
+    "leaderboard": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider == 'google.com' && query.orderByChild == 'credits' && query.limitToLast != null && query.limitToLast > 0 && query.limitToLast <= 100",
+      ".indexOn": [
+        "credits"
+      ],
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com'",
+        ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && newData.exists() && newData.child('revision').val() === newData.parent().parent().child('players').child($uid).child('revision').val() && (!data.exists() || newData.child('revision').val() >= data.child('revision').val()) && newData.child('credits').val() === newData.parent().parent().child('players').child($uid).child('game/credits').val()"
+      }
+    },
+    "players": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid && auth.token.firebase.sign_in_provider == 'google.com'",
+        ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && newData.exists() && newData.child('revision').isNumber() && newData.child('revision').val() % 1 === 0 && newData.child('revision').val() >= 0 && newData.child('revision').val() <= 9007199254740991 && ((!data.exists() && newData.child('revision').val() === 0) || (data.exists() && newData.child('revision').val() === data.child('revision').val() + 1)) && (root.child('serviceStatus/gameEnabled').val() === true || (root.child('serviceStatus/developerTesting').val() === true && newData.child('monitorMeta/developer').val() === true)) && newData.child('engine/lastEvent').child('revision').val() === newData.child('revision').val() && newData.child('engine/lastEvent').child('requestId').isString() && newData.parent().parent().child('auditEvents').child($uid).child(newData.child('engine/lastEvent').child('requestId').val()).child('revision').val() === newData.child('revision').val() && newData.parent().parent().child('monitorPlayers').child($uid).child('revision').val() === newData.child('revision').val() && newData.parent().parent().child('leaderboard').child($uid).child('credits').val() === newData.child('game/credits').val()",
+        ".validate": "newData.child('version').val() === 1 && newData.child('initialCredits').val() === 500 && newData.child('engine/version').val() === 2 && newData.child('game/credits').isNumber() && newData.child('game/credits').val() >= 0 && newData.child('game/credits').val() % 1 === 0 && newData.child('game/bonus').isNumber() && newData.child('game/bonus').val() >= 0 && newData.child('game/bonus').val() % 1 === 0 && newData.child('game/reservedBet').isNumber() && newData.child('game/reservedBet').val() >= 0 && newData.child('game/reservedBet').val() % 1 === 0 && newData.child('game/credits').val() + newData.child('game/bonus').val() + newData.child('game/reservedBet').val() <= 9007199254740991"
+      }
+    },
+    "backendChecks": {
+      "concurrency-v2": {
+        "$run": {
+          "players": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && auth.token.diagnostic_run === $run && newData.exists() && newData.child('revision').isNumber() && newData.child('revision').val() % 1 === 0 && newData.child('revision').val() >= 0 && newData.child('revision').val() <= 9007199254740991 && ((!data.exists() && newData.child('revision').val() === 0) || (data.exists() && newData.child('revision').val() === data.child('revision').val() + 1)) && (root.child('backendChecks/concurrency-v2').child($run).child('serviceStatus/gameEnabled').val() === true || (root.child('backendChecks/concurrency-v2').child($run).child('serviceStatus/developerTesting').val() === true && newData.child('monitorMeta/developer').val() === true)) && newData.child('engine/lastEvent').child('revision').val() === newData.child('revision').val() && newData.child('engine/lastEvent').child('requestId').isString() && newData.parent().parent().child('auditEvents').child($uid).child(newData.child('engine/lastEvent').child('requestId').val()).child('revision').val() === newData.child('revision').val() && newData.parent().parent().child('monitorPlayers').child($uid).child('revision').val() === newData.child('revision').val() && newData.parent().parent().child('leaderboard').child($uid).child('credits').val() === newData.child('game/credits').val()",
+              ".validate": "newData.child('version').val() === 1 && newData.child('initialCredits').val() === 500 && newData.child('engine/version').val() === 2 && newData.child('game/credits').isNumber() && newData.child('game/credits').val() >= 0 && newData.child('game/credits').val() % 1 === 0 && newData.child('game/bonus').isNumber() && newData.child('game/bonus').val() >= 0 && newData.child('game/bonus').val() % 1 === 0 && newData.child('game/reservedBet').isNumber() && newData.child('game/reservedBet').val() >= 0 && newData.child('game/reservedBet').val() % 1 === 0 && newData.child('game/credits').val() + newData.child('game/bonus').val() + newData.child('game/reservedBet').val() <= 9007199254740991"
+            }
+          },
+          "monitorPlayers": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && auth.token.diagnostic_run === $run && newData.exists() && newData.child('revision').val() === newData.parent().parent().child('players').child($uid).child('revision').val() && (!data.exists() || newData.child('revision').val() >= data.child('revision').val()) && newData.child('credits').val() === newData.parent().parent().child('players').child($uid).child('game/credits').val() && newData.child('bonus').val() === newData.parent().parent().child('players').child($uid).child('game/bonus').val()"
+            }
+          },
+          "leaderboard": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && auth.token.diagnostic_run === $run && newData.exists() && newData.child('revision').val() === newData.parent().parent().child('players').child($uid).child('revision').val() && (!data.exists() || newData.child('revision').val() >= data.child('revision').val()) && newData.child('credits').val() === newData.parent().parent().child('players').child($uid).child('game/credits').val()"
+            }
+          },
+          "auditEvents": {
+            "$uid": {
+              "$request": {
+                ".write": "auth != null && auth.uid === 'small-mary-backend-v1' && auth.token.server_write === true && auth.token.diagnostic_run === $run && !data.exists() && newData.exists() && newData.child('requestId').val() === $request && newData.parent().parent().parent().child('players').child($uid).child('engine/lastEvent/requestId').val() === $request && newData.child('revision').val() === newData.parent().parent().parent().child('players').child($uid).child('revision').val() && newData.child('after/credits').val() === newData.parent().parent().parent().child('players').child($uid).child('game/credits').val() && newData.child('after/bonus').val() === newData.parent().parent().parent().child('players').child($uid).child('game/bonus').val() && newData.child('after/reservedBet').val() === newData.parent().parent().parent().child('players').child($uid).child('game/reservedBet').val()"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
