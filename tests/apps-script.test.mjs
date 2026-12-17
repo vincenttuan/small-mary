@@ -5,22 +5,24 @@ import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
 
 const source = await readFile(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
-function fixture(email = 'tester@example.com') {
+function fixture(email = 'tester@example.com', shared = {}) {
+  const uid = shared.uid || 'tester';
+  let beforeWrite = null, deferredPath = null; const deferredWrites = [];
   let now = 100000, held = false, uuid = 0, failAfterWrite = false;
-  const store = { serviceStatus: { gameEnabled: true }, players: {}, leaderboard: {}, auditEvents: {} };
-  const properties = new Map([['DRAW_SECRET', 'test-only-secret']]);
+  const store = shared.store || { serviceStatus: { gameEnabled: true }, players: {}, leaderboard: {}, auditEvents: {} };
+  const properties = shared.properties || new Map([['DRAW_SECRET', 'test-only-secret']]);
   const cached = new Map();
   const io = { batches: [], patches: [], reads: [] }; let failedRead = null;
-  const claims = { aud: 'small-mary-vincenttuan', iss: 'https://securetoken.google.com/small-mary-vincenttuan', sub: 'tester', exp: 9999999999, firebase: { sign_in_provider: 'google.com' } };
+  const claims = { aud: 'small-mary-vincenttuan', iss: 'https://securetoken.google.com/small-mary-vincenttuan', sub: uid, exp: 9999999999, firebase: { sign_in_provider: 'google.com' } };
   const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
-  const response = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+  const response = (code, body, etag) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body), getAllHeaders: () => ({ETag:etag||JSON.stringify(body??null)}) });
   const context = vm.createContext({ console, Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: body => ({ body, setMimeType() { return this; } }) },
     ScriptApp: { getOAuthToken: () => 'test-owner-token' },
     CacheService: { getScriptCache: () => ({ get: key => cached.get(key) || null,
       put: (key, value) => cached.set(key, value), getAll: keys => Object.fromEntries(keys.filter(k => cached.has(k)).map(k => [k, cached.get(k)])),
       putAll: values => { for (const [key, value] of Object.entries(values)) cached.set(key, value); } }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) || null, setProperty: (key, value) => properties.set(key, value) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: key => properties.get(key) || null, setProperty: (key, value) => properties.set(key, value), deleteProperty: key => properties.delete(key) }) },
     LockService: { getScriptLock: () => ({ waitLock() { if(held)throw Error('locked');held=true; }, tryLock() { if (held) return false; held = true; return true; }, hasLock: () => held, releaseLock: () => { held = false; } }) },
     Utilities: { getUuid: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0'),
       computeHmacSha256Signature: (input, secret) => [...createHmac('sha256', secret).update(input).digest()],
@@ -28,7 +30,7 @@ function fixture(email = 'tester@example.com') {
     UrlFetchApp: { fetch(url, options) {
       if (url.startsWith('https://identitytoolkit.googleapis.com/')) {
         if (JSON.parse(options.payload).idToken !== token) return response(400, {});
-        return response(200, { users: [{ localId: 'tester', emailVerified: true, email, displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com' }] }] });
+        return response(200, { users: [{ localId: uid, emailVerified: true, email, displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com' }] }] });
       }
       assert.equal(options.headers.Authorization, 'Bearer test-owner-token');
       const path = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean);
@@ -37,46 +39,43 @@ function fixture(email = 'tester@example.com') {
         if (path.join('/') === failedRead) return response(503, {});
         return response(200, path.reduce((data, key) => data?.[key], store) ?? null);
       }
-      if (options.method === 'put' && path.join('/') === 'backendChecks/latestRuntime') {
-        store.backendChecks.latestRuntime = JSON.parse(options.payload);
-        return response(200, store.backendChecks.latestRuntime);
+      assert.equal(held, false, 'no network writes inside global quota lock');
+      if (deferredPath === path.join('/')) { deferredPath = null; deferredWrites.push(() => context.UrlFetchApp.fetch(url, options)); throw new Error('network timeout; commit outcome unknown'); }
+      if (beforeWrite) { const hook = beforeWrite; beforeWrite = null; hook(path.join('/'), options); }
+      const old=path.reduce((data,key)=>data?.[key],store)??null;
+      if(options.headers['if-match'] && options.headers['if-match']!==JSON.stringify(old))return response(412,old);
+      const data=JSON.parse(options.payload||'null');
+      function put(parts,value) {
+        if(!parts.length){for(const key of Object.keys(store))delete store[key];Object.assign(store,value);return;}
+        let parent=store;for(const key of parts.slice(0,-1))parent=parent[key]??={};
+        if(value===null)delete parent[parts.at(-1)];else parent[parts.at(-1)]=value;
       }
-      if (options.method === 'put' && path.join('/') === 'serviceStatus') {
-        store.serviceStatus = JSON.parse(options.payload); return response(200, store.serviceStatus);
+      if(options.method==='put') {
+        io.patches.push({[path.join('/')]:data});put(path,data);
+      } else {
+        assert.equal(options.method,'patch');
+        assert.ok(!Object.keys(data).some(k=>k.startsWith('players/')),'no blind account PATCH');
+        io.patches.push(data);
+        for(const [key,value] of Object.entries(data))put([...path,...key.split('/')],value);
       }
-      if (options.method === 'put' && path[0] === 'monitorAlerts') { store.monitorAlerts ||= {}; store.monitorAlerts[path[1]]=JSON.parse(options.payload);return response(200,{}); }
-      assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
-      const updates = JSON.parse(options.payload);
-      io.patches.push(updates);
-      const campaign = updates['rewardCampaigns/reopening-20261216'];
-      const gift = Object.keys(updates).some(key => key.startsWith('giftTransfers/') || key.endsWith('/giftLedger'));
-      const admin = Object.keys(updates).some(k=>k.startsWith('adminAudit/'));
-      const boot = Object.hasOwn(updates,'serviceStatus/monitorEnabled');
-      if (!admin && !boot) assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : gift ? (Object.keys(updates).some(k=>k.startsWith('giftTransfers/')) ? 11 : 7) : Object.keys(updates).some(k=>k.startsWith('players/')) ? (Object.keys(updates).some(k=>k.startsWith('leaderboard/')) ? 4 : 3) : 3, 'wallet, changed ranking, audit, monitoring and ledger share one PATCH');
-      for (const [key, value] of Object.entries(updates)) {
-        const parts = key.split('/'); let parent = store;
-        for (const part of parts.slice(0, -1)) parent = parent[part] ||= {};
-        parent[parts.at(-1)] = value;
-      }
-      if (failAfterWrite) { failAfterWrite = false; throw new Error('lost response after commit'); }
-      assert.equal(new URL(url).searchParams.get('print'), 'silent');
-      return response(204, null);
+      if(failAfterWrite){failAfterWrite=false;throw new Error('lost response after commit');}
+      return response(200,data);
     }, fetchAll(requests) {
-      assert.ok(held, 'authoritative batch reads require the existing global lock');
+      assert.equal(held, false, 'network batches must not hold the global quota lock');
       io.batches.push(requests.map(request => new URL(request.url).pathname));
       return requests.map(({url, ...options}) => this.fetch(url, options));
     } },
   });
   vm.runInContext(source, context);
-  return { store, properties, token, context, io, failRead(path) { failedRead = path; },
+  return { store, properties, token, context, io, beforeWrite(fn) { beforeWrite=fn; }, deferWrite(path) { deferredPath=path; }, flushDeferred() { return deferredWrites.shift()(); }, failRead(path) { failedRead = path; },
     advance(ms) { now += ms; }, loseReply() { failAfterWrite = true; },
     post(command, idToken = token) { return JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ command, idToken }) } }).body); } };
 }
 const command = (action, revision, args = {}, id = action) => ({ action, args, revision, requestId: `${id}_request_000000000001` });
 
-test('score reads share one locked batch and bonus-only changes do not broadcast leaderboard revisions', () => {
+test('score reads share one unlocked versioned batch and bonus-only changes do not broadcast leaderboard revisions', () => {
   const f = fixture(); assert.equal(f.post(command('open')).ok, true);
-  assert.equal(f.io.batches.length, 1); assert.equal(f.io.batches[0].length, 2);
+  assert.equal(f.io.batches.length, 3); assert.equal(f.io.batches[0].length, 2);
   f.advance(6000); f.context.serverRandom = () => 3;
   assert.equal(f.post(command('playSelection', 0, {bets:[1,0,0,0,0,0,0,0]})).ok, true);
   const ranking = structuredClone(f.store.leaderboard.tester);
@@ -84,10 +83,10 @@ test('score reads share one locked batch and bonus-only changes do not broadcast
   assert.equal(f.post(command('guess', 1, {choice:'big'})).ok, true);
   assert.deepEqual(f.store.leaderboard.tester, ranking);
   assert.equal(f.io.patches.at(-1)['leaderboard/tester'], undefined);
-  assert.ok(f.io.patches.at(-1)['players/tester']);
+  assert.ok(f.io.patches.some(p=>p['players/tester']?.revision===2));
   f.advance(6000); assert.equal(f.post(command('collect', 2)).ok, true);
   assert.ok(f.store.leaderboard.tester.credits > ranking.credits);
-  assert.ok(f.io.reads.filter(x=>x.path.startsWith('players/')).every(x=>x.held));
+  assert.ok(f.io.reads.filter(x=>x.path.startsWith('players/')).every(x=>!x.held));
 });
 
 test('partial batch failure cannot write points; public search releases the score lock before directory reads', () => {
@@ -137,7 +136,7 @@ test('monitor initialization includes legacy users and excludes already embedded
   assert.equal(f.store.monitorPlayers.old.sources.campaigns,200);assert.equal(f.store.monitorPlayers.old.sources.unexplained,0);
   assert.equal(f.store.players.old.engine,undefined);assert.equal(f.store.players.old.game.credits,700);
 });
-test('generated Apps Script performs atomic account, leaderboard and audit updates', () => {
+test('generated Apps Script fences account writes and publishes matching leaderboard and audit', () => {
   const f = fixture();
   assert.equal(f.post(command('open')).ok, true);
   f.advance(110); assert.equal(f.post(command('bet', 0, { index: 0 })).ok, true);
@@ -279,4 +278,95 @@ test('verified developer can send all points and refill only through the existin
   assert.equal(f.store.auditEvents.tester.refill_request_000000000001.refill,true);
   assert.equal(f.post(gift).data.duplicate,true); assert.equal(f.store.players.receiver.game.credits,1000);
   assert.equal(f.post(gift,'fake.token.signature').error.code,'unauthenticated');
+});
+
+
+test('different players complete while the first network write is delayed; no global score queue', () => {
+  const a=fixture(); a.post(command('open'));
+  const b=fixture('other@example.com',{store:a.store,properties:a.properties,uid:'other'}); b.post(command('open'));
+  a.advance(200); b.advance(200); a.deferWrite('players/tester');
+  assert.equal(a.post(command('bet',0,{index:0})).ok,false);
+  assert.equal(b.post(command('bet',0,{index:1})).ok,true);
+  assert.equal(a.store.players.other.game.credits,495);
+  assert.equal(a.flushDeferred().getResponseCode(),200);
+  assert.equal(a.post(command('bet',0,{index:0})).data.duplicate,true);
+  assert.equal(a.store.players.tester.game.credits,495);
+});
+
+test('late same-account write cannot overwrite a newer committed receipt', () => {
+  const a=fixture(); a.post(command('open'));
+  const b=fixture('tester@example.com',{store:a.store,properties:a.properties});
+  a.advance(200);b.advance(200); a.deferWrite('players/tester');
+  assert.equal(a.post(command('bet',0,{index:0},'old')).ok,false);
+  const won=b.post(command('bet',0,{index:1},'new'));assert.equal(won.ok,true);
+  assert.equal(a.flushDeferred().getResponseCode(),412);
+  assert.equal(a.store.players.tester.game.credits,495);
+  assert.equal(a.store.players.tester.game.bets[0],0);assert.equal(a.store.players.tester.game.bets[1],1);
+  assert.ok(a.store.players.tester.engine.receipts[command('bet',0,{},'new').requestId]);
+});
+
+test('same-ID race commits once and retries the durable original receipt', () => {
+  const a=fixture();a.post(command('open'));a.advance(200);
+  const b=fixture('tester@example.com',{store:a.store,properties:a.properties});b.advance(200);
+  const cmd=command('bet',0,{index:0});
+  a.beforeWrite(path=>{assert.equal(path,'players/tester');assert.equal(b.post(cmd).ok,true);});
+  assert.equal(a.post(cmd).error.code,'aborted');
+  assert.equal(a.post(cmd).data.duplicate,true); assert.equal(a.store.players.tester.game.credits,495);
+});
+
+test('late gift root CAS cannot roll back a simultaneous ordinary account update', () => {
+  const a=fixture();a.post(command('open'));a.store.serviceStatus.giftsEnabled=true;
+  a.store.players.other=structuredClone(a.store.players.tester);a.store.leaderboard.other={name:'other',credits:500,revision:0};
+  const b=fixture('other@example.com',{store:a.store,properties:a.properties,uid:'other'});b.advance(200);a.advance(200);
+  a.deferWrite('');const gift=command('gift',0,{recipientUid:'other',amount:50},'gift');
+  assert.equal(a.post(gift).ok,false);assert.equal(b.post(command('bet',0,{index:0})).ok,true);
+  assert.equal(a.flushDeferred().getResponseCode(),412);
+  assert.equal(a.store.players.tester.game.credits,500);assert.equal(a.store.players.other.game.credits,495);
+  assert.equal(a.post(gift).ok,true);assert.equal(a.store.players.tester.game.credits,450);assert.equal(a.store.players.other.game.credits,545);
+});
+
+test('root batch committed first fences an older account write in the reverse order', () => {
+  const a=fixture();a.post(command('open'));a.store.serviceStatus.giftsEnabled=true;
+  a.store.players.other=structuredClone(a.store.players.tester);a.store.leaderboard.other={name:'other',credits:500,revision:0};
+  const b=fixture('other@example.com',{store:a.store,properties:a.properties,uid:'other'});b.advance(200);a.advance(200);
+  b.deferWrite('players/other');assert.equal(b.post(command('bet',0,{index:0})).ok,false);
+  assert.equal(a.post(command('gift',0,{recipientUid:'other',amount:50},'gift')).ok,true);
+  assert.equal(b.flushDeferred().getResponseCode(),412);
+  assert.equal(a.store.players.tester.game.credits,450);assert.equal(a.store.players.other.game.credits,550);
+});
+
+test('late projection CAS cannot downgrade a newer monitor summary', () => {
+  const a=fixture();a.post(command('open'));a.advance(200);a.deferWrite('monitorPlayers/tester');
+  assert.equal(a.post(command('bet',0,{index:0})).ok,false);
+  a.advance(200);assert.equal(a.post(command('clear',1)).ok,true);
+  assert.equal(a.flushDeferred().getResponseCode(),412);
+  assert.equal(a.store.monitorPlayers.tester.revision,2);assert.equal(a.store.monitorPlayers.tester.credits,500);
+});
+
+test('network budget refunds unused reservation and rejects quota overflow before score I/O', () => {
+  const a=fixture();a.post(command('open'));
+  const used=JSON.parse(a.properties.get('DAILY_NETWORK_USAGE'));assert.equal(used.count,10);
+  a.properties.set('DAILY_NETWORK_USAGE',JSON.stringify({...used,count:17980}));
+  a.advance(200);const old=a.store.players.tester.game.credits;
+  assert.equal(a.post(command('bet',0,{index:0})).error.code,'resource-exhausted');
+  assert.equal(a.store.players.tester.game.credits,old);
+});
+
+
+test('parallel runtime exercises actual storage only inside isolated backendChecks',()=>{
+  const f=fixture();f.context.verifyConcurrentBackendRuntime();
+  assert.deepEqual(f.store.players,{});assert.deepEqual(f.store.leaderboard,{});
+  assert.equal(f.store.backendChecks.concurrencyLatest.passed,true);
+  assert.equal(f.store.backendChecks.concurrencyLatest.players,10);
+  const verified=JSON.parse(f.properties.get('CONCURRENCY_RUNTIME'));assert.equal(verified.schema,1);
+});
+
+test('maintenance preserves original flags and cannot resume before old executions drain',()=>{
+  const f=fixture();f.context.verifyConcurrentBackendRuntime();
+  f.context.beginConcurrencyMaintenance();assert.equal(f.store.serviceStatus.gameEnabled,false);
+  assert.equal(f.store.serviceStatus.developerTesting,false);
+  assert.throws(()=>f.context.finishConcurrencyMaintenance(),/排空/);
+  const backup=JSON.parse(f.properties.get('CAS_MAINTENANCE'));assert.equal(backup.gameEnabled,true);
+  assert.equal(backup.resumeAfter-backup.startedAt,480000);
+  f.context.beginConcurrencyMaintenance();assert.equal(JSON.parse(f.properties.get('CAS_MAINTENANCE')).id,backup.id);
 });

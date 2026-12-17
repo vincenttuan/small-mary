@@ -155,7 +155,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         }
         return response;
       } catch (error) {
-        if (pendingRequest === request && error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code)) pendingRequest = null;
+        if (pendingRequest === request && error.code && !['internal', 'unavailable', 'resource-exhausted', 'aborted'].includes(error.code)) pendingRequest = null;
         throw error;
       }
     },

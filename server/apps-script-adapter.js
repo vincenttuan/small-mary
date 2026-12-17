@@ -9,8 +9,13 @@ function databaseResponse(response) {
   return code === 204 ? null : JSON.parse(response.getContentText());
 }
 function databaseRequest(path, method, data) {
+  if((!method||method==='get')&&maryBatchSnapshot)return marySnapshotRead(path);
+  if(maryBatchSnapshot&&method==='put')return maryCommitUpdates({[path.replace(/^\//,'')]:data});
+  if(method==='patch'&&path==='/'&&Object.keys(data).some(key=>key.startsWith('players/')))return maryCommitUpdates(data);
+  if(['put','patch','delete'].includes(method)&&path.startsWith('/players'))throw new GameError('internal','禁止未經版本保護的帳戶寫入。');
   const silent = ['put', 'patch'].includes(method);
-  const response = UrlFetchApp.fetch(DATABASE_URL + path + '.json' + (silent ? '?print=silent' : ''), {
+  countMaryFetch(1);
+  const response = UrlFetchApp.fetch(DATABASE_URL + maryPath(path) + '.json' + (silent ? '?print=silent' : ''), {
     method: method || 'get', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
     ...(data === undefined ? {} : { payload: JSON.stringify(data) }),
@@ -18,10 +23,20 @@ function databaseRequest(path, method, data) {
   return databaseResponse(response);
 }
 function databaseReadMany(paths) {
+  if(maryBatchSnapshot)return paths.map(marySnapshotRead);
   const headers = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
-  // Reads remain inside ScriptLock; no balance cache or stale pre-lock snapshots.
-  return UrlFetchApp.fetchAll(paths.map(path => ({ url: DATABASE_URL + path + '.json',
-    method: 'get', headers, muteHttpExceptions: true }))).map(databaseResponse);
+  // Each account read captures its own ETag; no shared lock or balance cache.
+  countMaryFetch(paths.length);
+  return UrlFetchApp.fetchAll(paths.map(path => ({ url: DATABASE_URL + maryPath(path) + '.json',
+    method: 'get', headers:{...headers,...(path.startsWith('/players/')?{'X-Firebase-ETag':'true'}:{})}, muteHttpExceptions: true }))).map((response,index)=>{
+      const value=databaseResponse(response);
+      if(paths[index].startsWith('/players/')) {
+        const all=response.getAllHeaders(),key=Object.keys(all).find(k=>k.toLowerCase()==='etag');
+        if(!key)throw new GameError('unavailable','雲端未提供帳戶版本。');
+        maryAccountTags[paths[index]]=String(all[key]);
+      }
+      return value;
+    });
 }
 function setupBackend() {
   const properties = PropertiesService.getScriptProperties();
@@ -43,6 +58,7 @@ function serverRandom(max) {
 function verifyPlayer(idToken) {
   if (typeof idToken !== 'string' || idToken.length > 10000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(idToken)) throw new GameError('unauthenticated', '請重新登入 Google。');
   // Google validates the Firebase token against this project's API key.
+  countMaryFetch(1);
   const response = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
     method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken }), muteHttpExceptions: true,
   });
@@ -87,6 +103,7 @@ function giftSearchDirectory() {
 }
 function doPost(event) {
   let lock, verifiedUser, observedAction;
+  maryDiagnosticRoot=""; beginMaryStorage(); maryFetchCount=0; maryBudget=null;
   try {
     const body = event?.postData?.contents || '';
     if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
@@ -98,8 +115,8 @@ function doPost(event) {
     if (admin && !isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
     const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
     observedAction = command.action;
-    lock = LockService.getScriptLock();
-    if (!lock.tryLock(5000)) throw new GameError('resource-exhausted', '目前較忙，請稍後重試同一操作。');
+    reserveMaryBudget(command, admin);
+    beginMaryStorage(admin||command.action==='gift');
     if (admin) {
       if (command.action === 'adminGrant') {
         const previous = databaseRequest('/adminAudit/' + command.requestId);
@@ -140,13 +157,6 @@ function doPost(event) {
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
     if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
     if (['gift', 'findPlayers'].includes(command.action) && status?.giftsEnabled !== true) throw new GameError('unavailable', '贈送功能尚未開放，請稍後再試。');
-    const properties = PropertiesService.getScriptProperties();
-    const day = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
-    const usage = JSON.parse(properties.getProperty('DAILY_USAGE') || '{}');
-    const used = usage.day === day ? usage.count : 0;
-    const cost = command.action === 'gift' ? 3 : 1;
-    if (used + cost > MAX_ACTIONS_PER_DAY) throw new GameError('resource-exhausted', '今日免費服務額度已達上限，明日再試；積分已保留。');
-    properties.setProperty('DAILY_USAGE', JSON.stringify({ day, count: used + cost }));
     assertAccountActive(current);
     if (command.action === 'findPlayers') {
       readAccount(current);
@@ -155,7 +165,7 @@ function doPost(event) {
       if (Date.now() - last < 700) throw new GameError('resource-exhausted', '搜尋太快，請稍候再試。');
       cache.put(key, String(Date.now()), 10);
       // Only public directory search remains; it must not stall score writes.
-      lock.releaseLock(); lock = null;
+
       return backendJson({ ok: true, data: searchGiftPlayers(giftSearchDirectory(), command.args.query, command.args.offset, user.uid) });
     }
     if (command.action === 'gift') {
@@ -186,7 +196,7 @@ function doPost(event) {
     });
     const record = applied.record;
     if (!applied.duplicate) {
-      // One atomic multi-location PATCH: wallet, ranking and audit cannot diverge.
+      // Account CAS contains the authoritative event; projections are repairable.
       const updates = {};
       const ranking = rankingEntry(user, record), previousProfile = current?.monitorMeta?.profile;
       updates['monitorPlayers/' + user.uid] = monitorProjection(record, ranking, record.engine.lastEvent, user);
@@ -198,6 +208,7 @@ function doPost(event) {
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
       databaseRequest('/', 'patch', updates);
     }
+    if(applied.duplicate)repairMaryProjections(record,user,command.requestId);
     return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision,
       readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
@@ -222,6 +233,6 @@ function doPost(event) {
       } catch { /* Observability must never turn a rejection into an accepted operation. */ }
     }
     return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。' } });
-  } finally { if (lock?.hasLock()) lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; if (lock?.hasLock()) lock.releaseLock(); finishMaryBudget(); }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 2 }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'account-cas-v1' }); }

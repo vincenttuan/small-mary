@@ -131,8 +131,8 @@ export function monitorProjection(record, profile, event = null, user = null) {
 
 // Editor-only bootstrap: never exposed through doPost; preserves every balance.
 function initializeMonitor() {
-  const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
+    beginMaryStorage(true);
     const players = databaseRequest('/players') || {}, profiles = databaseRequest('/leaderboard') || {}, audit = databaseRequest('/auditEvents') || {}, updates = {};
     for (const [uid, record] of Object.entries(players)) {
       if (!record?.game) continue;
@@ -150,5 +150,5 @@ function initializeMonitor() {
     updates['serviceStatus/monitorEnabled'] = true;
     databaseRequest('/', 'patch', updates);
     console.log('Monitoring initialized; balances unchanged; players: ' + Object.keys(players).length);
-  } finally { lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; }
 }
