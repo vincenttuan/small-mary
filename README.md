@@ -136,3 +136,15 @@ assets/images、assets/sounds 來自使用者提供的「小瑪莉BAR台.rar」�
 大廳與三款遊戲共用同一 Google OAuth 入口，各自保留原 Firebase 專案、UID 與資料庫。小瑪莉沿用具名 App `small-mary` 和 browserLocalPersistence，不搬移帳號或積分。使用者點登入後，在記憶體中取得 Google credential 並分別登入三個 Firebase 專案；不把 token 放入網址或自訂儲存。登入全部完成才提示可切換；部分同步失敗持續顯示受影響遊戲與重試入口。登出三款會嘗試清除三個登入狀態，失敗可重試登出。
 
 直接開遊戲會等待 Auth 確認，未登入自動顯示登入對話框，已登入不顯示。OAuth popup 僅由點擊 Google 按鈕啟動；可選稍後登入，再從頂部登入入口開啟。正式一次登入與跨站 session 驗收由大廳整合聊天室統一執行。共用來源為 `arcade-lobby/shared/arcade-auth.js`，本專案保存副本於 `js/arcade-auth.js`。
+
+## 三遊戲監控中心（v1.7.0）
+
+`monitor.html` 使用共用登入連接三個獨立 Firebase 專案，只對已驗證的 Google 開發者帳號 `vincenttuan@gmail.com` 訂閱監控資料。真正的讀取權限由各專案 RTDB Rules 執行；前端隱藏介面不是安全邊界。未登入、一般帳號、權限撤銷或監控讀取失敗會清空該專案快取並解除監聽。公開靜態 HTML 不含玩家資料。
+
+上方三張卡片顯示各款連線、在線與玩家數；點選即在同頁切換。每款 UID、排名、帳目、詳情監聽和未確認管理命令都獨立。玩家在線優先、名次同分並列且跳號，搜尋可用名稱或 UID。摘要使用 child 事件更新，明細只訂閱正在查看的玩家，關閉或切換會解除訂閱；不掃描各專案的私有帳戶或牌堆。
+
+小瑪莉保留既有發分、停權、轉分明細與分頁稽核。5PK／7PK 本版為監看模式，顯示已提交押注、牌局階段、最近結算、待收分、分數來源和風險提示；不提供發分、停權或轉分。兩款撲克由各自安全後端在帳戶 CAS 內記錄最近 32 筆成功操作，再發布可修復的遮蔽投影。舊資料以開始監控時餘額為基準，不補造歷史；高分或風險標記不代表已證實作弊。在線回報不是計分依據。
+
+共同資料契約：`monitorPlayers/{uid}` 安全摘要、`presence/{uid}` 連線訊號、`monitorAlerts/{uid}` 可選提示。撲克 `auditEvents/{uid}` 為 `{schemaVersion,headRevision,oldestRevision,events:{slot0..slot31}}`。`serviceStatus.monitorCapabilities` 控制可用介面；兩款撲克值皆 false，後端也不接受管理命令。所有監控投影禁止瀏覽器寫入。
+
+本機合成預覽：`node scripts/monitor-preview.mjs`，開啟 `http://127.0.0.1:4177/monitor.html`；加 `?role=student` 或 `?role=guest` 可驗證拒絕畫面。合成預覽不連接 Firebase、不提供有效管理 API。

@@ -2,29 +2,35 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="app-build" content="c16b65e6de86f096"><meta name="robots" content="noindex,nofollow">
-  <title>小瑪莉監控中心 - v1.6.0</title>
-  <link rel="stylesheet" href="./css/monitor.css?v=c16b65e6de86f096">
-<script type="module" src="./js/haptics.js?v=c16b65e6de86f096"></script>
+  <meta name="app-build" content="46e185d0387dde00"><meta name="robots" content="noindex,nofollow">
+  <title>三遊戲監控中心 - v1.7.0</title>
+  <link rel="stylesheet" href="./css/monitor.css?v=46e185d0387dde00">
+<script type="module" src="./js/haptics.js?v=46e185d0387dde00"></script>
 </head>
 <body>
-<header><div><span class="eyebrow">SMALL MARY · CONTROL ROOM</span><h1>小瑪莉監控中心 <small>v1.6.0</small></h1></div><nav><a href="./player.html?openExternalBrowser=1">遊戲</a><button id="login">Google 登入</button><button id="logout" hidden>登出</button></nav></header>
+<header><div><span class="eyebrow">ARCADE · DEVELOPER CONTROL ROOM</span><h1>三遊戲監控中心 <small>v1.7.0</small></h1></div><nav><a href="https://vincenttuan.github.io/arcade-lobby/">遊戲大廳</a><button id="reconnect">重新連線</button><button id="login">開發者 Google 登入</button><button id="logout" hidden>登出三款</button></nav></header>
 <div id="update-notice" class="notice" hidden></div>
 <div id="message" class="notice" role="status" aria-live="polite">正在確認開發者權限…</div>
+<section id="game-switch" class="game-switch" aria-label="選擇監控遊戲" hidden>
+  <button type="button" data-monitor-game="small-mary" aria-pressed="true"><strong>小瑪莉</strong><span class="game-state">確認權限中…</span></button>
+  <button type="button" data-monitor-game="golden-poker-5pk" aria-pressed="false"><strong>金撲克 5PK</strong><span class="game-state">確認權限中…</span></button>
+  <button type="button" data-monitor-game="golden-poker-7pk" aria-pressed="false"><strong>金撲克 7PK</strong><span class="game-state">確認權限中…</span></button>
+</section>
 <main id="dashboard" hidden>
+  <p id="scope-note" class="scope-note"></p>
   <div class="statusline"><span id="connection">連線中…</span><span id="updated">等待資料</span></div>
   <section class="metrics" aria-label="監控摘要"><article><span>在線玩家</span><strong id="online-count">0</strong></article><article><span>遊戲進行中</span><strong id="playing-count">0</strong></article><article><span>待查提示</span><strong id="risk-count">0</strong></article><article><span>已暫停</span><strong id="suspended-count">0</strong></article></section>
-  <section class="panel"><div class="panelhead"><div><h2>玩家動態</h2><p>在線優先 · 後端確認的分數與交易</p></div><span id="total"></span></div>
+  <section class="panel"><div class="panelhead"><div><h2 id="active-game-title">玩家動態</h2><p>在線優先 · 後端確認的分數與交易 · 名次限當前遊戲</p></div><span id="total"></span></div>
     <div class="filters"><label>搜尋玩家<input id="search" type="search" placeholder="名字或玩家 ID" maxlength="128"></label><label>顯示<select id="filter"><option value="all">全部玩家</option><option value="online">在線</option><option value="offline">離線</option><option value="risk">待查提示</option><option value="suspended">已暫停</option></select></label></div>
-    <div class="grantbar"><span id="selection-count">已選 0 位</span><button id="grant-selected">發給所選玩家</button><button id="grant-online">發給全部在線</button><button id="grant-all">發給全部玩家</button><button id="clear-selection">清除選取</button></div>
+    <div id="grant-controls" class="grantbar"><span id="selection-count">已選 0 位</span><button id="grant-selected">發給所選玩家</button><button id="grant-online">發給全部在線</button><button id="grant-all">發給全部玩家</button><button id="clear-selection">清除選取</button></div>
     <div class="tablewrap"><table><thead><tr><th>選取／玩家／連線</th><th>Credits／Bonus</th><th>押注與本局</th><th>名次</th><th>贈送／收到</th><th>風險與管理</th></tr></thead><tbody id="players"></tbody></table></div>
     <div class="pagination"><button id="previous">上一頁</button><span id="page-label"></span><button id="next">下一頁</button></div>
   </section>
-  <section class="panel"><div class="panelhead"><div><h2>最新動態</h2><p>最近 30 筆已確認事件；完整紀錄請點玩家查看。</p></div></div><ol id="feed" class="feed"></ol></section>
+  <section class="panel"><div class="panelhead"><div><h2>最新動態</h2><p id="feed-description">最近 30 筆已確認事件；完整紀錄請點玩家查看。</p></div></div><ol id="feed" class="feed"></ol></section>
   <p class="footnote">在線／押注預覽是連線回報；分數與明細採後端紀錄。異常提示需人工查證，不會自動停權。</p>
 </main>
 <aside id="detail" hidden aria-label="玩家詳情"><div class="drawerhead"><h2 id="detail-title">玩家詳情</h2><button id="close-detail" aria-label="關閉玩家詳情">✕</button></div><div id="detail-content"></div><div class="history-controls"><button id="history-all">操作紀錄</button><button id="history-gifts">贈送／收到明細</button></div><p id="history-status" role="status"></p><ol id="history" class="feed"></ol><button id="more-history">載入較早紀錄</button></aside>
 <dialog id="moderation-dialog"><form id="moderation-form"><h2 id="moderation-title"></h2><p id="moderation-impact"></p><label>處理原因<textarea id="reason" required minlength="2" maxlength="200" rows="3" placeholder="請寫下可供後續核對的原因"></textarea></label><p id="moderation-status" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-moderation">取消</button><button id="confirm-moderation" type="submit">確認</button></div></form></dialog>
 <dialog id="grant-dialog"><form id="grant-form"><h2>後台發放分數</h2><p>以下名單已固定，送出後整批入帳；已暫停帳號不發放。</p><div id="grant-recipients" class="recipient-list"></div><label>每人發放<select id="grant-amount"></select></label><p id="grant-total"></p><label>發放原因<textarea id="grant-reason" required minlength="2" maxlength="200" rows="2" placeholder="例如：活動獎勵"></textarea></label><p id="grant-status" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-grant">取消</button><button id="confirm-grant" type="submit">確認發放</button></div></form></dialog>
-<script type="module" src="./js/monitor-bootstrap.js?v=c16b65e6de86f096"></script>
+<script type="module" src="./js/monitor-bootstrap.js?v=46e185d0387dde00"></script>
 </body></html>
