@@ -1,11 +1,39 @@
-import { connectAccount } from './account.js?v=2dd6adc6d7297fbd';
-import { createAnnouncement } from './announcement.js?v=2dd6adc6d7297fbd';
-import { setupLeaderboard } from './leaderboard-ui.js?v=2dd6adc6d7297fbd';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=2dd6adc6d7297fbd';
+import { connectAccount } from './account.js?v=c16b65e6de86f096';
+import { createAnnouncement } from './announcement.js?v=c16b65e6de86f096';
+import { setupLeaderboard } from './leaderboard-ui.js?v=c16b65e6de86f096';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=c16b65e6de86f096';
+import { createLoginPrompt } from './login-prompt.js?v=c16b65e6de86f096';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
-  let account;
+  let account, signedInUser = null;
+  const loginPrompt = createLoginPrompt({ dialog: $('login-dialog'), panel: $('login-panel'), opener: $('login-open'), later: $('login-later') });
+  let syncStatus = 'idle', syncTimer, retryAction = 'login';
+  function syncNotice(text, retry = false, timeout = 0) {
+    clearTimeout(syncTimer);
+    $('arcade-auth-text').textContent = text;
+    $('arcade-auth-notice').hidden = !text;
+    $('arcade-login-retry').hidden = !retry;
+    $('arcade-login-retry').textContent = retryAction === 'logout' ? '重試登出三款' : '同步三款登入';
+    if (timeout) syncTimer = setTimeout(() => { $('arcade-auth-notice').hidden = true; }, timeout);
+  }
+  function onSyncStatus({ status, failed = [] }) {
+    syncStatus = status;
+    if (status === 'syncing') retryAction = 'login';
+    if (status === 'signing-out') retryAction = 'logout';
+    const busy = ['syncing', 'signing-out'].includes(status);
+    document.querySelectorAll('.arcade-game-links a, .lobby-link').forEach(link => {
+      if (busy) link.setAttribute('aria-disabled', 'true'); else link.removeAttribute('aria-disabled');
+    });
+    if (status === 'syncing') syncNotice('正在同步三款遊戲登入，完成後即可切換…');
+    if (status === 'ready') syncNotice('三款遊戲登入已完成，可以直接切換。', false, 6000);
+    if (status === 'signing-out') syncNotice('正在登出三款遊戲…');
+    if (status === 'signed-out') syncNotice('三款遊戲已登出。', false, 4000);
+    if (status === 'partial') syncNotice(`${failed.map(game => game.title).join('、')} 尚未完成登入，請重試。`, true);
+  }
+  document.addEventListener('click', event => {
+    if (['syncing', 'signing-out'].includes(syncStatus) && event.target.closest('.arcade-game-links a, .lobby-link')) event.preventDefault();
+  }, { capture: true });
   const avatar = $('account-avatar');
   avatar.addEventListener('error', () => { avatar.hidden = true; });
   let noticeStorage;
@@ -20,6 +48,7 @@ export async function bootAccountUI(callbacks) {
       'auth/network-request-failed': '網路連線失敗，請恢復連線後重試。',
     };
     $('login-error').textContent = messages[error.code] || error.message || '登入暫時無法使用，請稍後重試。';
+    if (error.code?.startsWith('arcade/') || ['partial', 'error'].includes(syncStatus)) syncNotice($('login-error').textContent, true);
   }
   const externalUrl = externalGameUrl(location.href);
   $('external-open').href = externalUrl;
@@ -29,20 +58,24 @@ export async function bootAccountUI(callbacks) {
     try { await navigator.clipboard.writeText(externalUrl); $('external-status').textContent = '已複製，請貼到 Chrome 開啟。'; }
     catch { $('external-url').select(); $('external-status').textContent = '請長按或按 Ctrl+C 複製網址。'; }
   });
-  $('logout').addEventListener('click', async () => {
+  const logout = async () => {
     if (!account || $('login').dataset.authBusy) return;
     $('login').dataset.authBusy = 'true';
     try { await account.logout(); } catch (error) { showError(error); }
     finally { delete $('login').dataset.authBusy; }
-  });
-  $('login').addEventListener('click', async () => {
+  };
+  $('logout').addEventListener('click', logout);
+  const login = async () => {
     if (!account || $('login').dataset.authBusy) return;
     $('login-error').textContent = '';
     $('login').dataset.authBusy = 'true';
     try { await account.login(); } catch (error) { showError(error); }
     finally { delete $('login').dataset.authBusy; }
-  });
+  };
+  $('login').addEventListener('click', login);
+  $('arcade-login-retry').addEventListener('click', () => retryAction === 'logout' ? logout() : login());
   if (isLineBrowser(navigator.userAgent)) {
+    loginPrompt.session(null, false);
     $('login').hidden = true; $('browser-help').open = true;
     let handedOff = document.hidden;
     document.addEventListener('visibilitychange', () => {
@@ -57,10 +90,19 @@ export async function bootAccountUI(callbacks) {
   }
   try {
     account = await connectAccount({
+      onSyncStatus,
+      onSharedSessions(sessions) {
+        if (syncStatus !== 'idle') return;
+        const subjects = sessions.map(session => session.googleSubject);
+        if (subjects.some(Boolean) && (!subjects.every(Boolean) || new Set(subjects).size !== 1))
+          syncNotice('尚未完成三款共用登入；同步一次後，即可使用相同 Google 帳號切換遊戲。', true);
+        else syncNotice('');
+      },
       onSession(user, loading) {
+        signedInUser = user;
         announcement.session(user?.uid || null);
         leaderboard.session(user);
-        $('login-panel').hidden = !!user; $('account-bar').hidden = !user;
+        loginPrompt.session(user, loading); $('account-bar').hidden = !user;
         $('account-name').textContent = user?.name || '';
         $('account-name').title = user?.name || '';
         avatar.hidden = true;
@@ -91,6 +133,7 @@ export async function bootAccountUI(callbacks) {
       onError(error) {
         showError(error); callbacks.onError(error);
         $('login-panel').hidden = false; $('login').disabled = !account;
+        if (!signedInUser) loginPrompt.session(null, false);
         $('login').textContent = '重新登入 Google';
       },
     });
@@ -100,5 +143,6 @@ export async function bootAccountUI(callbacks) {
   } catch (error) {
     showError(error); callbacks.onError(error);
     $('login').textContent = '登入載入失敗，請重新整理';
+    loginPrompt.session(null, false);
   }
 }

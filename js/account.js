@@ -1,18 +1,18 @@
-import { firebaseConfig } from './firebase-config.js?v=2dd6adc6d7297fbd';
-import { readAccount, isDeveloper } from './account-state.js?v=2dd6adc6d7297fbd';
-import { rankLeaderboard } from './leaderboard.js?v=2dd6adc6d7297fbd';
-import { needsAccountOpen } from './account-loading.js?v=2dd6adc6d7297fbd';
-import { createCooldownGate } from './cooldown-gate.js?v=2dd6adc6d7297fbd';
-import { createCommandConfirmation } from './command-confirmation.js?v=2dd6adc6d7297fbd';
-import { createPresence } from './presence.js?v=2dd6adc6d7297fbd';
+import { createArcadeAuth } from './arcade-auth.js?v=c16b65e6de86f096';
+import { readAccount, isDeveloper } from './account-state.js?v=c16b65e6de86f096';
+import { rankLeaderboard } from './leaderboard.js?v=c16b65e6de86f096';
+import { needsAccountOpen } from './account-loading.js?v=c16b65e6de86f096';
+import { createCooldownGate } from './cooldown-gate.js?v=c16b65e6de86f096';
+import { createCommandConfirmation } from './command-confirmation.js?v=c16b65e6de86f096';
+import { createPresence } from './presence.js?v=c16b65e6de86f096';
 
-export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
+export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
   const [appSdk, authSdk, dbSdk] = await Promise.all(
     ['firebase-app.js', 'firebase-auth.js', 'firebase-database.js'].map(file => import(sdk + file)));
-  const app = appSdk.initializeApp(firebaseConfig, 'small-mary');
-  const auth = authSdk.getAuth(app), db = dbSdk.getDatabase(app);
-  await authSdk.setPersistence(auth, authSdk.browserLocalPersistence);
+  const arcade = await createArcadeAuth({ appSdk, authSdk, gameId: 'small-mary', migrateLegacyDefault: false, onSyncStatus });
+  const { app, auth } = arcade, db = dbSdk.getDatabase(app);
+  arcade.watch(onSharedSessions);
   let currentUser = null, generation = 0, revision = -1, pendingRequest = null;
   let stopWatching, stopLeaderboard, connected = false, enabled = false, endpoint = '';
   let serviceStatus = null;
@@ -135,11 +135,8 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   return {
     previewBets(bets) { presence?.preview(bets); },
     watchLeaderboard,
-    login() {
-      const provider = new authSdk.GoogleAuthProvider(); provider.setCustomParameters({ prompt: 'select_account' });
-      return authSdk.signInWithPopup(auth, provider);
-    },
-    logout: () => authSdk.signOut(auth),
+    login: arcade.signIn,
+    logout: arcade.signOutAll,
     async searchPlayers(query, offset = 0) {
       if (!currentUser || revision < 0 || !connected || !enabled) throw new Error('請先登入並保持連線。');
       const session = generation;

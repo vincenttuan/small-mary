@@ -130,3 +130,9 @@ Google 登入授權網域包含 vincenttuan.github.io 與 localhost。手機 LIN
 assets/images、assets/sounds 來自使用者提供的「小瑪莉BAR台.rar」。原始素材保留，權利歸原權利人，本專案不另授予素材授權。ButtonBig-3d.png、ButtonSmall-3d.png、ButtonSpin-3d.png 僅去除按鈕外側背景，保留銀色底座、立體斜邊、陰影、文字及狀態顏色。
 
 中獎音樂使用 Web Audio：真實點按或鍵盤操作時同步 resume AudioContext，提前載入 Bingo2B.mp3、uDo.mp3 與 Run.mp3，避免 Run 結束及雲端結算之後才建立新的音訊元素而遇到自動播放限制。所有圖案只依 bonus > 0 決定中獎提醒，不依水果位置區分。音樂載入／解鎖失敗時顯示「點一下恢復遊戲音樂」，不再靜默吞掉失敗。靜音、離開頁面或收分完成會取消待播放請求，避免較慢的音檔下載完成後突然補播。音樂來源與狀態記錄在機台的 data-music、data-music-status，便於診斷。
+
+## 三款共用登入（v1.6.0）
+
+大廳與三款遊戲共用同一 Google OAuth 入口，各自保留原 Firebase 專案、UID 與資料庫。小瑪莉沿用具名 App `small-mary` 和 browserLocalPersistence，不搬移帳號或積分。使用者點登入後，在記憶體中取得 Google credential 並分別登入三個 Firebase 專案；不把 token 放入網址或自訂儲存。登入全部完成才提示可切換；部分同步失敗持續顯示受影響遊戲與重試入口。登出三款會嘗試清除三個登入狀態，失敗可重試登出。
+
+直接開遊戲會等待 Auth 確認，未登入自動顯示登入對話框，已登入不顯示。OAuth popup 僅由點擊 Google 按鈕啟動；可選稍後登入，再從頂部登入入口開啟。正式一次登入與跨站 session 驗收由大廳整合聊天室統一執行。共用來源為 `arcade-lobby/shared/arcade-auth.js`，本專案保存副本於 `js/arcade-auth.js`。

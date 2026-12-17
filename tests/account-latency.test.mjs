@@ -22,7 +22,7 @@ async function fixture(userOverrides = {}) {
     providerData: [{ providerId: 'google.com' }], getIdToken: async () => 'test-token', ...userOverrides };
   let record = applyCommand(null, { action: 'open', args: {}, requestId: 'initial-request-id' }, user, { now: clock }).record;
   const status = { gameEnabled: true, apiUrl: 'https://script.google.com/macros/s/test-deployment/exec' };
-  const listeners = new Map(), calls = [], states = [], reads = [], presenceUpdates = [];
+  const listeners = new Map(), calls = [], states = [], reads = [], presenceUpdates = [], authCalls = [];
   const snapshot = value => ({ val: () => value });
   const emit = (path, value) => listeners.get(path)?.(snapshot(value));
   const sdk = {
@@ -42,6 +42,11 @@ async function fixture(userOverrides = {}) {
     },
   };
   const context = vm.createContext({ readAccount, isDeveloper, needsAccountOpen, rankLeaderboard,
+    createArcadeAuth: async options => {
+      assert.equal(options.gameId, 'small-mary'); assert.equal(options.migrateLegacyDefault, false);
+      return { app: {}, auth: {}, watch() {}, signIn() { authCalls.push('shared-login'); },
+        signOutAll() { authCalls.push('shared-logout'); return authChanged(null); } };
+    },
     createCommandConfirmation, createCooldownGate: () => createCooldownGate({ wallNow: () => clock, now: () => clock,
       sleep: async ms => { clock += ms; } }),
     firebaseConfig: {}, loadSdk: file => sdk[file],
@@ -53,7 +58,7 @@ async function fixture(userOverrides = {}) {
   const service = await context.connect({ onSession() {}, onState: (state, revision) => states.push({ state, revision }),
     onConnection() {}, onLeaderboardPresence: value => presenceUpdates.push(value), onError: error => { throw error; } });
   await authChanged(user);
-  return { service, calls, states, reads, listeners, presenceUpdates, emit,
+  return { service, calls, states, reads, listeners, presenceUpdates, authCalls, emit,
     switchToPlayer: () => authChanged({ ...user, email: 'player@example.com' }),
     commit(index, draw = 3) {
       const command = calls[index].command;
@@ -72,6 +77,14 @@ test('existing credits load without RPC or leaderboard work; leaderboard subscri
   f.service.watchLeaderboard(true); assert.equal(f.listeners.has('leaderboard'), true);
   assert.equal(f.listeners.has('presence'), false);
   f.service.watchLeaderboard(false); assert.equal(f.listeners.has('leaderboard'), false);
+});
+
+test('account buttons use shared login and shared logout without changing scoring transports', async () => {
+  const f = await fixture();
+  await f.service.login(); await f.service.logout();
+  assert.deepEqual(f.authCalls, ['shared-login', 'shared-logout']);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.listeners.has('players/synthetic-player'), false);
 });
 
 test('developer presence is live only while leaderboard is open; stale events cannot cross sessions', async () => {
