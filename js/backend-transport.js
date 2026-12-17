@@ -1,0 +1,27 @@
+// A timeout means unknown outcome, never a refund or permission for a new bet.
+// Realtime receipts can finish the UI independently; do not amplify a slow
+// Apps Script queue by automatically posting every request a second time.
+export async function sendBackend({ endpoint, command, getToken, isCurrent,
+  fetcher = fetch, timeoutMs = 20000 }) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(Object.assign(new Error('連線較慢，結果仍會自動同步；重試同一操作不會重複扣分。'), { code: 'unavailable' }));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([timeout, (async () => {
+      const idToken = await getToken();
+      if (controller.signal.aborted || !isCurrent()) throw new Error('帳號或連線狀態已變更。');
+      const response = await fetcher(endpoint, { method: 'POST', credentials: 'omit',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ idToken, command }), signal: controller.signal });
+      if (!response.ok) throw Object.assign(new Error('後端連線暫時不穩，請稍候重試同一操作。'), { code: 'unavailable' });
+      const payload = await response.json();
+      if (!payload.ok) throw Object.assign(new Error(payload.error?.message || '操作未完成。'), { code: payload.error?.code || 'internal' });
+      return payload.data;
+    })()]);
+  } finally { clearTimeout(timer); }
+}

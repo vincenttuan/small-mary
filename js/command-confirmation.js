@@ -1,4 +1,4 @@
-import { readAccount } from './account-state.js?v=46e185d0387dde00';
+import { readAccount } from './account-state.js?v=67a8ce1752a598ae';
 
 // Observe only the signed-in user's Firebase snapshot. Database rules prohibit
 // ALL client writes; these receipts are created by the authoritative backend.
@@ -32,6 +32,8 @@ export function createCommandConfirmation() {
       }
     },
     async confirm(command, send) {
+      const known = receiptFor(command);
+      if (known) return known;
       let item;
       const committed = new Promise((resolve, reject) => { item = { command, resolve, reject }; });
       waiting.add(item);

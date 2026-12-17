@@ -1,12 +1,12 @@
-import { connectAccount } from './account.js?v=46e185d0387dde00';
-import { createAnnouncement } from './announcement.js?v=46e185d0387dde00';
-import { setupLeaderboard } from './leaderboard-ui.js?v=46e185d0387dde00';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=46e185d0387dde00';
-import { createLoginPrompt } from './login-prompt.js?v=46e185d0387dde00';
+import { connectAccount } from './account.js?v=67a8ce1752a598ae';
+import { createAnnouncement } from './announcement.js?v=67a8ce1752a598ae';
+import { setupLeaderboard } from './leaderboard-ui.js?v=67a8ce1752a598ae';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=67a8ce1752a598ae';
+import { createLoginPrompt } from './login-prompt.js?v=67a8ce1752a598ae';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
-  let account, signedInUser = null;
+  let account, signedInUser = null, bootFailed = false, loadRecovery = false;
   const loginPrompt = createLoginPrompt({ dialog: $('login-dialog'), panel: $('login-panel'), opener: $('login-open'), later: $('login-later') });
   let syncStatus = 'idle', syncTimer, retryAction = 'login';
   function syncNotice(text, retry = false, timeout = 0) {
@@ -65,15 +65,17 @@ export async function bootAccountUI(callbacks) {
     finally { delete $('login').dataset.authBusy; }
   };
   $('logout').addEventListener('click', logout);
-  const login = async () => {
+  const login = async (forceAuth = false) => {
+    if (bootFailed) { location.reload(); return; }
     if (!account || $('login').dataset.authBusy) return;
     $('login-error').textContent = '';
+    if (signedInUser && loadRecovery && !forceAuth) { account.retryLoad(); return; }
     $('login').dataset.authBusy = 'true';
     try { await account.login(); } catch (error) { showError(error); }
     finally { delete $('login').dataset.authBusy; }
   };
-  $('login').addEventListener('click', login);
-  $('arcade-login-retry').addEventListener('click', () => retryAction === 'logout' ? logout() : login());
+  $('login').addEventListener('click', () => login());
+  $('arcade-login-retry').addEventListener('click', () => retryAction === 'logout' ? logout() : login(true));
   if (isLineBrowser(navigator.userAgent)) {
     loginPrompt.session(null, false);
     $('login').hidden = true; $('browser-help').open = true;
@@ -93,6 +95,8 @@ export async function bootAccountUI(callbacks) {
       onSyncStatus,
       onSharedSessions(sessions) {
         if (syncStatus !== 'idle') return;
+        if (sessions.some(session => session.loading)) { syncNotice('其他遊戲登入狀態確認中，不影響目前遊戲。'); return; }
+        if (sessions.some(session => session.errorCode)) { syncNotice('部分遊戲連線尚未恢復，可稍後重新同步登入。', true); return; }
         const subjects = sessions.map(session => session.googleSubject);
         if (subjects.some(Boolean) && (!subjects.every(Boolean) || new Set(subjects).size !== 1))
           syncNotice('尚未完成三款共用登入；同步一次後，即可使用相同 Google 帳號切換遊戲。', true);
@@ -118,7 +122,12 @@ export async function bootAccountUI(callbacks) {
         $('login').textContent = loading ? '正在讀取帳號…' : '使用 Google 帳號登入';
         callbacks.onSession(user, loading);
       },
-      onState: callbacks.onState,
+      onState(state, revision) {
+        loadRecovery = false;
+        $('login-error').textContent = '';
+        if (signedInUser) $('login-panel').hidden = true;
+        callbacks.onState(state, revision);
+      },
       onRewards: callbacks.onRewards,
       onDaily: callbacks.onDaily,
       onGifts: callbacks.onGifts,
@@ -131,10 +140,11 @@ export async function bootAccountUI(callbacks) {
         callbacks.onConnection(online);
       },
       onError(error) {
+        loadRecovery = !!signedInUser && !error.code?.startsWith('auth/');
         showError(error); callbacks.onError(error);
         $('login-panel').hidden = false; $('login').disabled = !account;
         if (!signedInUser) loginPrompt.session(null, false);
-        $('login').textContent = '重新登入 Google';
+        $('login').textContent = loadRecovery ? '重新載入帳號' : '重新登入 Google';
       },
     });
     callbacks.onReady({ ...account, dismissAnnouncement: announcement.dismiss });
@@ -142,7 +152,9 @@ export async function bootAccountUI(callbacks) {
     $('login').disabled = false; $('login').textContent = '使用 Google 帳號登入';
   } catch (error) {
     showError(error); callbacks.onError(error);
-    $('login').textContent = '登入載入失敗，請重新整理';
+    bootFailed = true;
+    $('login').disabled = false;
+    $('login').textContent = '重新連線並載入';
     loginPrompt.session(null, false);
   }
 }

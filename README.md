@@ -148,3 +148,14 @@ assets/images、assets/sounds 來自使用者提供的「小瑪莉BAR台.rar」�
 共同資料契約：`monitorPlayers/{uid}` 安全摘要、`presence/{uid}` 連線訊號、`monitorAlerts/{uid}` 可選提示。撲克 `auditEvents/{uid}` 為 `{schemaVersion,headRevision,oldestRevision,events:{slot0..slot31}}`。`serviceStatus.monitorCapabilities` 控制可用介面；兩款撲克值皆 false，後端也不接受管理命令。所有監控投影禁止瀏覽器寫入。
 
 本機合成預覽：`node scripts/monitor-preview.mjs`，開啟 `http://127.0.0.1:4177/monitor.html`；加 `?role=student` 或 `?role=guest` 可驗證拒絕畫面。合成預覽不連接 Firebase、不提供有效管理 API。
+
+
+## 連線恢復與載入改善（v1.7.1）
+
+目前遊戲只等待自己的 Google 登入狀態初始化；其他兩款在背景確認，未知狀態顯示「確認中」而不誤報登出。既有帳號直接建立自己的 RTDB 訂閱，取消先做 serviceStatus 與 player 的兩次 get；斷線恢復時沿原訂閱同步。慢連線 12 秒後提示，帳號載入可直接重試，不必重新 Google 登入。Auth 初始化逾時提供重新載入按鈕。
+
+後端 HTTP 包含 token 刷新最多等待 20 秒；不再 45 秒逾時後自動重送一次。逾時只表示結果未知，保留原 requestId 與 revision；權威即時回執可先確認結果。重試時已有匹配回執就不再發 POST，不用本機餘額猜測成功，也不自行退款。這是減少重複負載和改善故障恢復，並非縮短伺服器每次計分本身。
+
+驗證：帳戶流程、斷線恢復、已提交回執、晚到 HTTP、登出隔離、初始化逾時與原 ID 重試均使用合成帳戶。2026-12-17 唯讀量測：RTDB serviceStatus 198/121 ms，Apps Script GET 健康端點 1843/1484 ms；健康端點不驗證玩家、不進計分鎖，不能作為交易耗時或多人壓測。正式後端仍使用 ScriptLock 保護帳務，普通指令鎖內為一次平行 status/player 讀取及一次原子多路徑寫入；免費平台冷啟動與多人排隊仍可能延遲。
+
+此版本只發布前端穩定性修正，正式 Apps Script、權限、計分規則與遊戲開關不變，沒有發布跨遊戲轉帳、增加權限或建立續辦觸發器。

@@ -1,10 +1,11 @@
-import { createArcadeAuth } from './arcade-auth.js?v=46e185d0387dde00';
-import { readAccount, isDeveloper } from './account-state.js?v=46e185d0387dde00';
-import { rankLeaderboard } from './leaderboard.js?v=46e185d0387dde00';
-import { needsAccountOpen } from './account-loading.js?v=46e185d0387dde00';
-import { createCooldownGate } from './cooldown-gate.js?v=46e185d0387dde00';
-import { createCommandConfirmation } from './command-confirmation.js?v=46e185d0387dde00';
-import { createPresence } from './presence.js?v=46e185d0387dde00';
+import { createArcadeAuth } from './arcade-auth.js?v=67a8ce1752a598ae';
+import { readAccount, isDeveloper } from './account-state.js?v=67a8ce1752a598ae';
+import { rankLeaderboard } from './leaderboard.js?v=67a8ce1752a598ae';
+import { createAccountStream } from './account-stream.js?v=67a8ce1752a598ae';
+import { sendBackend } from './backend-transport.js?v=67a8ce1752a598ae';
+import { createCooldownGate } from './cooldown-gate.js?v=67a8ce1752a598ae';
+import { createCommandConfirmation } from './command-confirmation.js?v=67a8ce1752a598ae';
+import { createPresence } from './presence.js?v=67a8ce1752a598ae';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -14,8 +15,8 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   const { app, auth } = arcade, db = dbSdk.getDatabase(app);
   arcade.watch(onSharedSessions);
   let currentUser = null, generation = 0, revision = -1, pendingRequest = null;
-  let stopWatching, stopLeaderboard, connected = false, enabled = false, endpoint = '';
-  let serviceStatus = null;
+  let stopLeaderboard, connected = false, enabled = false, endpoint = '';
+  let serviceStatus = null, accountStream = null, retryLoad = () => {};
   let moderation = null, presence = null;
   const cooldown = createCooldownGate();
   const confirmation = createCommandConfirmation();
@@ -41,7 +42,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     cooldown.clockOffset(snapshot.val());
     if (Number.isFinite(snapshot.val())) onClock(snapshot.val());
   });
-  function updateService(status) {
+  function updateService(status, resume = true) {
     serviceStatus = status;
     enabled = !moderation?.suspended && (status?.gameEnabled === true || (status?.developerTesting === true && isDeveloper(currentUser)));
     endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
@@ -50,44 +51,29 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     if (!notice.hidden) notice.textContent = moderation?.suspended ? '帳號已暫停：' + moderation.reason : enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。' : status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
     onConnection(connected && enabled);
     onService(status);
+    if (resume) accountStream?.resume();
   }
   dbSdk.onValue(dbSdk.ref(db, '.info/connected'), snapshot => {
     connected = snapshot.val() === true; onConnection(connected && enabled);
+    if (connected) accountStream?.retry();
     if (!connected) onLeaderboardPresence(null);
     else if (leaderboardRequested && currentUser && revision >= 0) watchLeaderboard(true);
   });
   dbSdk.onValue(dbSdk.ref(db, 'serviceStatus'), snapshot => {
     updateService(snapshot.val());
   });
-  async function execute(command, shouldRetry = () => true) {
+  async function execute(command) {
     const player = currentUser, session = generation;
     if (!player || !endpoint) throw new Error('免費安全後端尚未完成部署，存檔已保留。');
-    // A transport retry reuses the exact request ID and expected revision.
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const idToken = await player.getIdToken();
-        if (session !== generation) throw new Error('帳號狀態已變更。');
-        const response = await fetch(endpoint, { method: 'POST', credentials: 'omit',
-          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-          body: JSON.stringify({ idToken, command }), signal: AbortSignal.timeout(45000) });
-        if (!response.ok) throw new Error('後端回覆失敗。');
-        const payload = await response.json();
-        if (!payload.ok) {
-          const error = new Error(payload.error?.message || '操作未完成。');
-          error.code = payload.error?.code || 'internal'; throw error;
-        }
-        return payload.data;
-      }
-      catch (error) {
-        if (!shouldRetry() || attempt || (error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code))) throw error;
-      }
-    }
+    return sendBackend({ endpoint, command, getToken: () => player.getIdToken(),
+      isCurrent: () => session === generation });
   }
   authSdk.onAuthStateChanged(auth, async user => {
     const session = ++generation;
+    accountStream?.close(); accountStream = null; retryLoad = () => {};
     presence?.close(); presence = null; moderation = null;
     ++leaderboardGeneration; stopLeaderboardPresence?.(); stopLeaderboardPresence = null; onLeaderboardPresence(null);
-    stopWatching?.(); stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
+    stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
     cooldown.reset(); confirmation.reset();
     updateService(serviceStatus);
     onSession(null, !!user);
@@ -96,43 +82,38 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       if (!user.emailVerified || !user.providerData.some(provider => provider.providerId === 'google.com')) throw new Error('請使用已驗證的 Google 帳號登入。');
       currentUser = user;
       onSession({ uid: user.uid, name: user.displayName || '玩家', photoURL: user.photoURL || '', developer: isDeveloper(user) }, false);
-      const [statusSnapshot, savedSnapshot] = await Promise.all([
-        dbSdk.get(dbSdk.ref(db, 'serviceStatus')),
-        dbSdk.get(dbSdk.ref(db, `players/${user.uid}`)),
-      ]);
-      const status = statusSnapshot.val(), saved = savedSnapshot.val();
-      if (session !== generation) return;
-      moderation = saved?.moderation || null;
-      updateService(status);
-      if (!enabled && !moderation?.suspended) throw new Error(status?.message || '安全升級中，存檔已保留。');
-      cooldown.observe(saved);
-      const opened = !moderation?.suspended && needsAccountOpen(saved, user)
-        ? await execute({ action: 'open', args: {}, requestId: crypto.randomUUID() })
-        : { state: readAccount(saved), revision: saved.revision };
-      if (session !== generation) return;
-      cooldown.reply(opened);
-      onRewards(saved?.rewards);
-      onDaily(saved?.dailyCheckIn);
-      onGifts(saved?.giftReceipts);
-      revision = opened.revision; onState(opened.state, revision);
-      stopWatching = dbSdk.onValue(dbSdk.ref(db, `players/${user.uid}`), snapshot => {
-        if (session !== generation) return;
-        try {
-          const record = snapshot.val(); revision = Math.max(revision, record.revision);
-          moderation = record.moderation || null; updateService(serviceStatus);
-          cooldown.observe(record);
-          confirmation.observe(record);
-          onRewards(record.rewards);
-          onDaily(record.dailyCheckIn);
-          onGifts(record.giftReceipts);
-          onState(readAccount(record), record.revision);
-        } catch (error) { onError(error); }
-      }, error => { if (session === generation) onError(error); });
-      watchLeaderboard(leaderboardRequested);
-      if (status?.monitorEnabled) presence = createPresence(dbSdk, db, user.uid);
+      const openCommand = { action: 'open', args: {}, requestId: crypto.randomUUID() };
+      function startStream() {
+        accountStream?.close();
+        accountStream = createAccountStream({ user,
+          canOpen: () => connected && enabled && !!endpoint,
+          open: () => execute(openCommand),
+          subscribe: (next, fail) => dbSdk.onValue(dbSdk.ref(db, `players/${user.uid}`),
+            snapshot => { if (session === generation) next(snapshot.val()); },
+            error => { if (session === generation) fail(error); }),
+          publish(record, response) {
+            if (session !== generation || response.revision < revision) return;
+            const first = revision < 0;
+            revision = response.revision;
+            if (record) {
+              moderation = record.moderation || null;
+              cooldown.observe(record); confirmation.observe(record);
+              onRewards(record.rewards); onDaily(record.dailyCheckIn); onGifts(record.giftReceipts);
+            } else cooldown.reply(response);
+            onState(response.state, response.revision);
+            updateService(serviceStatus, false);
+            if (first) watchLeaderboard(leaderboardRequested);
+            if (!presence && serviceStatus?.monitorEnabled) presence = createPresence(dbSdk, db, user.uid);
+          },
+          onError: error => { if (session === generation) onError(error); },
+        });
+      }
+      retryLoad = () => { if (session === generation) startStream(); };
+      startStream();
     } catch (error) { if (session === generation) onError(error); }
   });
   return {
+    retryLoad() { retryLoad(); },
     previewBets(bets) { presence?.preview(bets); },
     watchLeaderboard,
     login: arcade.signIn,
@@ -152,7 +133,6 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         signature, command: { action, args, revision, requestId: crypto.randomUUID() },
       };
       const request = pendingRequest;
-      let completed = false;
       try {
         await cooldown.wait(() => {
           if (session !== generation || !currentUser) throw new Error('帳號狀態已變更，請重新操作。');
@@ -160,7 +140,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         });
         const response = await confirmation.confirm(request.command, () => {
           if (session !== generation) throw new Error('帳號狀態已變更，請重新操作。');
-          return execute(request.command, () => !completed);
+          return execute(request.command);
         });
         if (session !== generation) throw new Error('帳號狀態已變更，請重新操作。');
         cooldown.reply(response);
@@ -174,7 +154,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
       } catch (error) {
         if (pendingRequest === request && error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code)) pendingRequest = null;
         throw error;
-      } finally { completed = true; }
+      }
     },
   };
 }

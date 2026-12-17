@@ -75,6 +75,14 @@ test('HTTP rejection is propagated when no committed receipt exists', async () =
   await assert.rejects(gate.confirm(command, () => Promise.reject(new Error('insufficient balance'))), /insufficient balance/);
 });
 
+test('retry already proven by realtime receipt sends no additional HTTP request', async () => {
+  const { command, applied } = round(), gate = createCommandConfirmation();
+  gate.observe(applied.record);
+  let sent = 0;
+  const reply = await gate.confirm(command, () => { sent++; throw new Error('must not send'); });
+  assert.equal(sent, 0); assert.equal(reply.receiptRevision, applied.record.revision);
+});
+
 test('Score receipt confirms the atomic transfer and cannot authorize a second collection', async () => {
   const { applied } = round(), gate = createCommandConfirmation();
   const command = { action: 'collect', args: {}, requestId: 'collect-request-id', revision: 1 };

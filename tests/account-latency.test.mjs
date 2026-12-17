@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { readAccount, isDeveloper } from '../js/account-state.js';
-import { needsAccountOpen } from '../js/account-loading.js';
+import { createAccountStream } from '../js/account-stream.js';
+import { sendBackend } from '../js/backend-transport.js';
 import { rankLeaderboard } from '../js/leaderboard.js';
 import { createCommandConfirmation } from '../js/command-confirmation.js';
 import { createCooldownGate } from '../js/cooldown-gate.js';
@@ -41,7 +42,8 @@ async function fixture(userOverrides = {}) {
       },
     },
   };
-  const context = vm.createContext({ readAccount, isDeveloper, needsAccountOpen, rankLeaderboard,
+  const context = vm.createContext({ readAccount, isDeveloper, createAccountStream, rankLeaderboard,
+    sendBackend: args => sendBackend({ ...args, fetcher: context.fetch }),
     createArcadeAuth: async options => {
       assert.equal(options.gameId, 'small-mary'); assert.equal(options.migrateLegacyDefault, false);
       return { app: {}, auth: {}, watch() {}, signIn() { authCalls.push('shared-login'); },
@@ -72,7 +74,7 @@ async function fixture(userOverrides = {}) {
 
 test('existing credits load without RPC or leaderboard work; leaderboard subscribes only when opened', async () => {
   const f = await fixture();
-  assert.equal(f.calls.length, 0); assert.equal(f.states.at(-1).state.credits, 500);
+  assert.equal(f.calls.length, 0); assert.equal(f.reads.length, 0); assert.equal(f.states.at(-1).state.credits, 500);
   assert.equal(f.listeners.has('leaderboard'), false);
   f.service.watchLeaderboard(true); assert.equal(f.listeners.has('leaderboard'), true);
   assert.equal(f.listeners.has('presence'), false);
@@ -136,4 +138,15 @@ test('sign out cancels receipt waiting and late HTTP cannot publish old account 
   f.calls[0].http.resolve({ ok: true, json: async () => ({ ok: true, data: { state: { credits: 9999 }, revision: 50 } }) });
   await flush(); assert.equal(f.states.length, count);
   assert.equal(f.listeners.has('players/synthetic-player'), false);
+});
+
+
+test('reload account keeps one subscription and does not ask Google to sign in again', async () => {
+  const f = await fixture();
+  f.service.retryLoad();
+  assert.equal(f.listeners.has('players/synthetic-player'), true);
+  assert.equal(f.authCalls.length, 0); assert.equal(f.reads.length, 0);
+  f.emit('.info/connected', false); f.emit('.info/connected', true);
+  assert.equal(f.states.at(-1).state.credits, 500);
+  await f.logout();
 });
