@@ -2,13 +2,13 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="app-build" content="0e9d64dd2bf9d8d8"><meta name="robots" content="noindex,nofollow">
-  <title>小瑪莉監控中心 - v1.5.3</title>
-  <link rel="stylesheet" href="./css/monitor.css?v=0e9d64dd2bf9d8d8">
-<script type="module" src="./js/haptics.js?v=0e9d64dd2bf9d8d8"></script>
+  <meta name="app-build" content="2dd6adc6d7297fbd"><meta name="robots" content="noindex,nofollow">
+  <title>小瑪莉監控中心 - v1.5.4</title>
+  <link rel="stylesheet" href="./css/monitor.css?v=2dd6adc6d7297fbd">
+<script type="module" src="./js/haptics.js?v=2dd6adc6d7297fbd"></script>
 </head>
 <body>
-<header><div><span class="eyebrow">SMALL MARY · CONTROL ROOM</span><h1>小瑪莉監控中心 <small>v1.5.3</small></h1></div><nav><a href="./player.html?openExternalBrowser=1">遊戲</a><button id="login">Google 登入</button><button id="logout" hidden>登出</button></nav></header>
+<header><div><span class="eyebrow">SMALL MARY · CONTROL ROOM</span><h1>小瑪莉監控中心 <small>v1.5.4</small></h1></div><nav><a href="./player.html?openExternalBrowser=1">遊戲</a><button id="login">Google 登入</button><button id="logout" hidden>登出</button></nav></header>
 <div id="update-notice" class="notice" hidden></div>
 <div id="message" class="notice" role="status" aria-live="polite">正在確認開發者權限…</div>
 <main id="dashboard" hidden>
@@ -26,5 +26,5 @@
 <aside id="detail" hidden aria-label="玩家詳情"><div class="drawerhead"><h2 id="detail-title">玩家詳情</h2><button id="close-detail" aria-label="關閉玩家詳情">✕</button></div><div id="detail-content"></div><div class="history-controls"><button id="history-all">操作紀錄</button><button id="history-gifts">贈送／收到明細</button></div><p id="history-status" role="status"></p><ol id="history" class="feed"></ol><button id="more-history">載入較早紀錄</button></aside>
 <dialog id="moderation-dialog"><form id="moderation-form"><h2 id="moderation-title"></h2><p id="moderation-impact"></p><label>處理原因<textarea id="reason" required minlength="2" maxlength="200" rows="3" placeholder="請寫下可供後續核對的原因"></textarea></label><p id="moderation-status" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-moderation">取消</button><button id="confirm-moderation" type="submit">確認</button></div></form></dialog>
 <dialog id="grant-dialog"><form id="grant-form"><h2>後台發放分數</h2><p>以下名單已固定，送出後整批入帳；已暫停帳號不發放。</p><div id="grant-recipients" class="recipient-list"></div><label>每人發放<select id="grant-amount"></select></label><p id="grant-total"></p><label>發放原因<textarea id="grant-reason" required minlength="2" maxlength="200" rows="2" placeholder="例如：活動獎勵"></textarea></label><p id="grant-status" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-grant">取消</button><button id="confirm-grant" type="submit">確認發放</button></div></form></dialog>
-<script type="module" src="./js/monitor-bootstrap.js?v=0e9d64dd2bf9d8d8"></script>
+<script type="module" src="./js/monitor-bootstrap.js?v=2dd6adc6d7297fbd"></script>
 </body></html>

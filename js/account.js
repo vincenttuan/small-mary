@@ -1,10 +1,10 @@
-import { firebaseConfig } from './firebase-config.js?v=0e9d64dd2bf9d8d8';
-import { readAccount, isDeveloper } from './account-state.js?v=0e9d64dd2bf9d8d8';
-import { rankLeaderboard } from './leaderboard.js?v=0e9d64dd2bf9d8d8';
-import { needsAccountOpen } from './account-loading.js?v=0e9d64dd2bf9d8d8';
-import { createCooldownGate } from './cooldown-gate.js?v=0e9d64dd2bf9d8d8';
-import { createCommandConfirmation } from './command-confirmation.js?v=0e9d64dd2bf9d8d8';
-import { createPresence } from './presence.js?v=0e9d64dd2bf9d8d8';
+import { firebaseConfig } from './firebase-config.js?v=2dd6adc6d7297fbd';
+import { readAccount, isDeveloper } from './account-state.js?v=2dd6adc6d7297fbd';
+import { rankLeaderboard } from './leaderboard.js?v=2dd6adc6d7297fbd';
+import { needsAccountOpen } from './account-loading.js?v=2dd6adc6d7297fbd';
+import { createCooldownGate } from './cooldown-gate.js?v=2dd6adc6d7297fbd';
+import { createCommandConfirmation } from './command-confirmation.js?v=2dd6adc6d7297fbd';
+import { createPresence } from './presence.js?v=2dd6adc6d7297fbd';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
