@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyCommand, RUN_MS } from '../server/engine.js';
 import { planGift } from '../server/gifts.js';
 import { planModeration, planAdminGrant, monitorProjection, newSources, addSourceEvent, validateAdminCommand } from '../server/monitor.js';
-import { monitorRows } from '../js/monitor-model.js';
+import { monitorRows, rankMonitorPlayers } from '../js/monitor-model.js';
 import { createCommandConfirmation } from '../js/command-confirmation.js';
 const user={uid:'player',email:'player@example.com',emailVerified:true,providerData:[{providerId:'google.com'}]};
 const dev={...user,uid:'developer',email:'vincenttuan@gmail.com'};
@@ -86,4 +86,15 @@ test('online-first ordering, competition ranks, expired rejection alerts and leg
   const p={a:{credits:500,lastActivity:100,bonus:999999},b:{credits:400,lastActivity:200},c:{credits:400,lastActivity:300},d:{credits:100,lastActivity:400}};
   const rows=monitorRows(p,{d:{0:{at:500,visibility:'visible',bets:'0,0,0,0,0,0,0,0'}}},{a:{count:9,lastAt:1,code:'failed-precondition'}},4000000);
   assert.equal(rows[0].uid,'d');assert.deepEqual(Object.fromEntries(rows.map(p=>[p.uid,p.rank])),{d:4,c:2,b:2,a:1});assert.equal(rows.find(p=>p.uid==='a').risks.length,0);
+});
+
+
+test('cached rank hash preserves competition ranks through presence-only updates at scale',()=>{
+  const players=Object.fromEntries(Array.from({length:2000},(_,i)=>['player_'+i,{credits:Math.floor(i/2),lastActivity:i}]));
+  const ranks=rankMonitorPlayers(players);
+  assert.equal(ranks.size,2000);assert.equal(ranks.get('player_1999'),1);assert.equal(ranks.get('player_1998'),1);assert.equal(ranks.get('player_1997'),3);
+  const first=monitorRows(players,{}, {},5000,ranks);
+  const changed=monitorRows(players,{player_0:{0:{at:5001},1:{at:5002}}},{},5003,ranks);
+  assert.equal(changed[0].uid,'player_0');assert.equal(changed[0].preview.at,5002);
+  assert.deepEqual(new Map(first.map(row=>[row.uid,row.rank])),new Map(changed.map(row=>[row.uid,row.rank])));
 });

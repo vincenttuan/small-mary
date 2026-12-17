@@ -1,4 +1,4 @@
-import { readAccount, isDeveloper } from './account-state.js?v=7cc26739e41cc3df';
+import { readAccount, isDeveloper } from './account-state.js?v=8f85cc9a0229a558';
 
 // Firebase rules authenticate this read. Apps Script is needed only when
 // opening the account must actually change trusted state.

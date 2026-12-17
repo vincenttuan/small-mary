@@ -81,7 +81,17 @@ function verifyBackendRuntime() {
   rejected = false; try { assertAccountActive(suspended.record); } catch (e) { rejected = e.code === 'permission-denied'; }
   check(rejected, 'suspension enforcement');
   databaseRequest('/', 'patch', { [root + '/monitorGrant']: grantPlan.receipt, [root + '/monitorProjection']: projection, [root + '/monitorSuspension']: suspended.receipt });
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts', 'admin grant', 'admin grant replay', 'monitor sources', 'suspension enforcement'], syntheticOnly: true };
+  const paths = ['/record','/ranking','/event'].map(suffix => '/' + root + suffix);
+  let started = Date.now();
+  const sequential = paths.map(path => databaseRequest(path)), sequentialMs = Date.now() - started;
+  const readLock = LockService.getScriptLock(); readLock.waitLock(10000);
+  let parallelMs;
+  try {
+    started = Date.now(); const parallel = databaseReadMany(paths); parallelMs = Date.now() - started;
+    check(JSON.stringify(parallel) === JSON.stringify(sequential), 'parallel read consistency');
+  } finally { readLock.releaseLock(); }
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts', 'admin grant', 'admin grant replay', 'monitor sources', 'suspension enforcement', 'parallel read consistency', 'silent writes'], syntheticOnly: true,
+    performance: { sequentialMs, parallelMs, readCount: 3 } };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }

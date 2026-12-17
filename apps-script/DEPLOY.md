@@ -30,6 +30,16 @@ Code.gs 由 npm run build:backend 產生。修改 server/engine.js、server/apps
 
 ## 免費額度與權限
 
+### v1.5.2 多人效能
+
+一般操作的服務狀態與玩家存檔，改在 ScriptLock 內用 `UrlFetchApp.fetchAll` 同批讀取；贈分的五筆依賴資料也同批讀取。金額仍只使用取得鎖之後的資料，所有帳務仍透過同一筆原子 PATCH 提交。沒有快取餘額或略過每次 Google 驗證。公開玩家搜尋在完成身分、停權、額度與頻率檢查後釋放鎖，避免搜尋占用計分佇列。PUT／PATCH 使用 `print=silent`，成功回覆為 204，不回傳整批寫入資料。
+
+Bonus 變動但 Credits 與公開資料不變時，不再寫入排行榜；排行榜 revision 因此可以落後存檔 revision，不能拿它當作計分版本。監控改成按 UID 接收 child 事件，以 Map 索引玩家及畫面列，合併 250 毫秒內的畫面更新，僅在分數或玩家名單改變時重算名次。依 UID 查找平均接近 O(1)，搜尋仍為 O(n)，完整排序仍為 O(n log n)。
+
+2026-12-17 隔離驗收：212 項自動測試、1,004 位合成人員的監控搜尋與詳情、16 項正式 HTTP 健康／未授權拒絕檢查通過。Apps Script 合成資料三筆讀取：循序 668 ms、並行 221 ms，資料一致；這是單次讀取測量，不代表實際 10～50 人的整體延遲。全域帳務鎖與免費服務配額仍是容量限制。本次部署不重新執行初始化或補發函式，不修改正式玩家餘額。
+
+官方參考：[fetchAll](https://developers.google.com/apps-script/reference/url-fetch/url-fetch-app#fetchallrequests)、[Firebase 靜默寫入](https://firebase.google.com/docs/database/rest/save-data#section-silent)。
+
 擁有者的 OAuth token 只在 Apps Script 伺服器內使用，不會傳給玩家。抽選秘密位於 Script Properties，不進入 GitHub。Firebase 客戶端不能寫入分數、交易或管理資料，包含開發者帳號；只允許符合型別／長度／時間限制的本人連線與押注預覽。開發者補分及後台發放也只由後端執行。
 
 後端每日最多接受 3500 次操作（不是 3500 局），留出 URL Fetch 免費額度餘裕；達上限就停止計分並保留存檔，不切換至前端計分，也不自動開通付費。外部登入驗證、拒絕的請求與其他 Apps Script 專案也可能使用同一帳號配額；無法承諾抵抗大量阻斷服務攻擊。Google 配額變更時需重新評估。

@@ -1,8 +1,8 @@
-import { firebaseConfig } from './firebase-config.js?v=7cc26739e41cc3df';
-import { isDeveloper } from './account-state.js?v=7cc26739e41cc3df';
-import { googleAvatar } from './leaderboard.js?v=7cc26739e41cc3df';
-import { monitorRows, actionNames, betLabel, resultLabel } from './monitor-model.js?v=7cc26739e41cc3df';
-import { registerUpdateGuard } from './app-update.js?v=7cc26739e41cc3df';
+import { firebaseConfig } from './firebase-config.js?v=8f85cc9a0229a558';
+import { isDeveloper } from './account-state.js?v=8f85cc9a0229a558';
+import { googleAvatar } from './leaderboard.js?v=8f85cc9a0229a558';
+import { monitorRows, rankMonitorPlayers, actionNames, betLabel, resultLabel } from './monitor-model.js?v=8f85cc9a0229a558';
+import { registerUpdateGuard } from './app-update.js?v=8f85cc9a0229a558';
 actionNames['admin-grant']='後台發放';
 
 const $ = id => document.getElementById(id), number = n => Number(n || 0).toLocaleString('zh-TW');
@@ -10,12 +10,13 @@ const date = n => n ? new Date(n).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'
 function el(tag, text, className) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if(className) node.className=className; return node; }
 function button(text, action) { const b=el('button',text); b.type='button'; b.addEventListener('click',action); return b; }
 let busy=false, loginBusy=false;
+let rowsByUid=new Map(), rowNodes=new Map(), ranks=null, feedDirty=true;
 registerUpdateGuard(()=>!busy&&!loginBusy&&!document.querySelector('dialog[open]'));
 const sdk='https://www.gstatic.com/firebasejs/13.5.0/';
 const [appSdk, authSdk, dbSdk]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(f=>import(sdk+f)));
 const app=appSdk.initializeApp(firebaseConfig,'small-mary'), auth=authSdk.getAuth(app), db=dbSdk.getDatabase(app);
 await authSdk.setPersistence(auth,authSdk.browserLocalPersistence);
-let user=null, generation=0, watches=[], players={}, presence={}, alerts={}, rows=[], status=null, connected=false, offset=0, page=0;
+let user=null, generation=0, watches=[], players=Object.create(null), presence=Object.create(null), alerts=Object.create(null), rows=[], status=null, connected=false, offset=0, page=0;
 let selectedUid=null, selected=new Set(), detailVersion='', historyStop=null, historyMode='auditEvents', historyCursor=null, historyGeneration=0;
 let moderationTarget=null, grantTargets=[], pendingCommand=null, messageTimer, renderQueued=false;
 function savePending(){try{const key='small-mary:admin-pending:'+user.uid;pendingCommand?sessionStorage.setItem(key,JSON.stringify(pendingCommand)):sessionStorage.removeItem(key);}catch{}}
@@ -23,11 +24,11 @@ function restorePendingDialog(){
   if(!pendingCommand||document.querySelector('dialog[open]'))return;
   const c=pendingCommand,a=c.args;
   if(c.action==='adminGrant'){
-    grantTargets=a.recipientUids.map(uid=>rows.find(p=>p.uid===uid)||{uid,name:uid});
+    grantTargets=a.recipientUids.map(uid=>rowsByUid.get(uid)||{uid,name:uid});
     $('grant-recipients').replaceChildren(...grantTargets.map(p=>el('p',p.name+' · '+p.uid)));
     $('grant-amount').value=String(a.amount);$('grant-reason').value=a.reason;grantTotal();$('grant-dialog').showModal();
   }else{
-    moderationTarget=rows.find(p=>p.uid===a.targetUid)||{uid:a.targetUid};
+    moderationTarget=rowsByUid.get(a.targetUid)||{uid:a.targetUid};
     $('moderation-title').textContent='確認先前的帳號管理操作';$('moderation-impact').textContent=a.targetUid;
     $('reason').value=a.reason;$('moderation-dialog').showModal();
   }
@@ -36,7 +37,8 @@ function restorePendingDialog(){
   $(kind+'-form').querySelectorAll('input,select,textarea').forEach(e=>e.disabled=true);$('cancel-'+kind).disabled=true;
 }
 function notice(text,persistent=false) { clearTimeout(messageTimer); $('message').textContent=text; $('message').hidden=!text; if(text&&!persistent) messageTimer=setTimeout(()=>$('message').hidden=true,8000); }
-function scheduleRender() { if(renderQueued)return; renderQueued=true; requestAnimationFrame(()=>{renderQueued=false;render();}); }
+function scheduleRender() { if(renderQueued||document.hidden)return; renderQueued=true; setTimeout(()=>{renderQueued=false;if(!document.hidden)render();},250); }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleRender();});
 function avatar(p) { const url=googleAvatar(p.photoURL); if(!url)return el('span',(p.name||'玩').slice(0,1),'avatar'); const img=el('img');img.src=url;img.alt='';img.className='avatar';img.referrerPolicy='no-referrer';img.loading='lazy';return img; }
 function selectionUI() { $('selection-count').textContent=`已選 ${selected.size} 位`; $('grant-selected').disabled=!selected.size||busy||!connected; }
 function risks(p) { return p.risks.length ? p.risks.join('；') : '未觸發提示（非無作弊保證）'; }
@@ -53,7 +55,9 @@ function eventNode(event,name='') {
 }
 function render() {
   if(!user)return;
-  rows=monitorRows(players,presence,alerts,Date.now()+offset);
+  ranks ||= rankMonitorPlayers(players);
+  rows=monitorRows(players,presence,alerts,Date.now()+offset,ranks);
+  rowsByUid=new Map(rows.map(p=>[p.uid,p]));
   $('online-count').textContent=rows.filter(p=>p.online).length;
   $('playing-count').textContent=rows.filter(p=>p.running&&!p.moderation?.suspended).length;
   $('risk-count').textContent=rows.filter(p=>p.risks.length).length;
@@ -63,8 +67,11 @@ function render() {
   const found=rows.filter(p=>(!term||(p.name+' '+p.uid).normalize('NFKC').toLowerCase().includes(term))&&
     (filter==='all'||filter==='online'&&p.online||filter==='offline'&&!p.online||filter==='risk'&&p.risks.length||filter==='suspended'&&p.moderation?.suspended));
   page=Math.min(page,Math.max(0,Math.ceil(found.length/50)-1));
-  const body=document.createDocumentFragment();
+  const body=document.createDocumentFragment(), nextNodes=new Map();
   for(const p of found.slice(page*50,page*50+50)) {
+    const signature=JSON.stringify([p.revision,p.rank,p.online,p.status,p.preview,p.risks,selected.has(p.uid)]);
+    const cached=rowNodes.get(p.uid);
+    if(cached?.signature===signature){body.append(cached.node);nextNodes.set(p.uid,cached);continue;}
     const tr=el('tr'); tr.dataset.uid=p.uid;
     const identity=el('td'), person=el('div',undefined,'person'), pick=el('input');pick.type='checkbox';pick.checked=selected.has(p.uid);pick.disabled=!!p.moderation?.suspended;pick.setAttribute('aria-label','選取 '+p.name);pick.className='pick';
     pick.onchange=()=>{pick.checked?selected.add(p.uid):selected.delete(p.uid);selectionUI();};
@@ -74,21 +81,21 @@ function render() {
     if(p.preview?.visibility==='visible')round.append(el('p','選擇中（未送出）：'+betLabel(p.preview.bets.split(',').map(Number))));
     const gifts=el('td');gifts.append(el('span',`送 ${number(p.sources?.sentCount)} 次／${number(p.sources?.sent)} 分`),el('p',`收 ${number(p.sources?.receivedCount)} 次／${number(p.sources?.received)} 分`),el('p',`後台 +${number(p.sources?.adminGranted)} 分`));
     const risk=el('td');risk.append(el('span',p.moderation?.suspended?'已暫停':p.risks.length?'需查證':'未觸發提示',p.risks.length?'warning':''),el('p',p.risks[0]|| (p.developer?'開發者測試帳號':'')),button('查看／管理',()=>openDetail(p.uid)));
-    const prior=document.querySelector(`tr[data-uid="${p.uid}"]`);if(prior&&prior.dataset.revision!==String(p.revision))tr.classList.add('changed');tr.dataset.revision=p.revision;
-    tr.append(identity,money,round,el('td','#'+p.rank),gifts,risk);body.append(tr);
+    const prior=cached?.node;if(prior&&prior.dataset.revision!==String(p.revision))tr.classList.add('changed');tr.dataset.revision=p.revision;
+    tr.append(identity,money,round,el('td','#'+p.rank),gifts,risk);body.append(tr);nextNodes.set(p.uid,{signature,node:tr});
   }
   if(!found.length){const tr=el('tr'),td=el('td','沒有符合條件的玩家');td.colSpan=6;tr.append(td);body.append(tr);}
-  $('players').replaceChildren(body);$('previous').disabled=!page;$('next').disabled=(page+1)*50>=found.length;
+  rowNodes=nextNodes;$('players').replaceChildren(body);$('previous').disabled=!page;$('next').disabled=(page+1)*50>=found.length;
   $('page-label').textContent=`${page+1} / ${Math.max(1,Math.ceil(found.length/50))}`;selectionUI();
   $('grant-online').disabled=busy||!connected||!rows.some(p=>p.online&&!p.moderation?.suspended);
   $('grant-all').disabled=busy||!connected||!rows.some(p=>!p.moderation?.suspended);
-  const feed=rows.flatMap(p=>(p.events||[]).map(e=>({...e,name:p.name}))).sort((a,b)=>b.at-a.at).slice(0,30);
-  $('feed').replaceChildren(...feed.map(e=>eventNode(e,e.name)));
+  if(feedDirty){feedDirty=false;const feed=rows.flatMap(p=>(p.events||[]).map(e=>({...e,name:p.name}))).sort((a,b)=>b.at-a.at).slice(0,30);
+  $('feed').replaceChildren(...feed.map(e=>eventNode(e,e.name)));}
   renderDetail();
   restorePendingDialog();
 }
 function renderDetail() {
-  const p=rows.find(p=>p.uid===selectedUid);if(!p)return;
+  const p=rowsByUid.get(selectedUid);if(!p)return;
   const signature=JSON.stringify(p);if(detailVersion===signature)return;detailVersion=signature;
   $('detail-title').textContent=p.name||'玩家';const content=$('detail-content'),parts=[];
   parts.push(el('p',p.uid,'uid'),el('p',`${p.online?'● 在線':'○ 離線'} · ${p.status}`));
@@ -146,15 +153,31 @@ $('logout').onclick=()=>{if(!busy)authSdk.signOut(auth);};
 dbSdk.onValue(dbSdk.ref(db,'.info/connected'),snap=>{connected=snap.val()===true;$('connection').textContent=connected?'● 即時連線':'○ 已離線，資料暫停更新';$('connection').className=connected?'online':'danger';scheduleRender();});
 dbSdk.onValue(dbSdk.ref(db,'.info/serverTimeOffset'),snap=>{offset=Number(snap.val())||0;});
 authSdk.onAuthStateChanged(auth,next=>{
-  generation++;watches.forEach(stop=>stop());watches=[];historyStop?.();historyGeneration++;user=null;players={};presence={};alerts={};selected.clear();selectedUid=null;detailVersion='';$('detail').hidden=true;$('dashboard').hidden=true;$('players').replaceChildren();$('feed').replaceChildren();$('history').replaceChildren();$('detail-content').replaceChildren();$('grant-recipients').replaceChildren();$('moderation-dialog').close();$('grant-dialog').close();$('logout').hidden=!next;$('login').hidden=!!next;
+  generation++;watches.forEach(stop=>stop());watches=[];historyStop?.();historyGeneration++;user=null;players=Object.create(null);presence=Object.create(null);alerts=Object.create(null);rows=[];rowsByUid.clear();rowNodes.clear();ranks=null;feedDirty=true;selected.clear();selectedUid=null;detailVersion='';$('detail').hidden=true;$('dashboard').hidden=true;$('players').replaceChildren();$('feed').replaceChildren();$('history').replaceChildren();$('detail-content').replaceChildren();$('grant-recipients').replaceChildren();$('moderation-dialog').close();$('grant-dialog').close();$('logout').hidden=!next;$('login').hidden=!!next;
   if(!next)return notice('僅限開發者使用。請以開發者 Google 帳號登入。',true);
   if(!isDeveloper(next))return notice('此帳號沒有監控權限，請登出後改用開發者帳號。',true);
   user=next;pendingCommand=null;try{const saved=JSON.parse(sessionStorage.getItem('small-mary:admin-pending:'+user.uid)||'null');if(saved&&['adminGrant','moderate'].includes(saved.action)&&typeof saved.requestId==='string'&&saved.args)pendingCommand=saved;}catch{}
   $('dashboard').hidden=false;notice('已驗證開發者，正在同步即時資料…');const session=generation;
-  for(const path of ['serviceStatus','monitorPlayers','presence','monitorAlerts'])watches.push(dbSdk.onValue(dbSdk.ref(db,path),snap=>{
-    if(session!==generation)return;const data=snap.val()||{};if(path==='serviceStatus'){status=data;if(!data.monitorEnabled)notice('監控資料正在初始化，請稍候。',true);else if(!data.gameEnabled)notice('系統維護中；管理功能仍可使用。',true);}
-    if(path==='monitorPlayers')players=data;if(path==='presence')presence=data;if(path==='monitorAlerts')alerts=data;
-    $('updated').textContent='最後同步 '+date(Date.now()+offset);scheduleRender();
-  },()=>{if(session===generation)notice('監控資料讀取失敗，請確認權限或重新登入。',true);}));
+  const failed=()=>{if(session===generation)notice('監控資料讀取失敗，請確認權限或重新登入。',true);};
+  watches.push(dbSdk.onValue(dbSdk.ref(db,'serviceStatus'),snap=>{
+    if(session!==generation)return;status=snap.val()||{};
+    if(!status.monitorEnabled)notice('監控資料正在初始化，請稍候。',true);else if(!status.gameEnabled)notice('系統維護中；管理功能仍可使用。',true);
+    scheduleRender();
+  },failed));
+  for(const [path,collection] of [['monitorPlayers',players],['presence',presence],['monitorAlerts',alerts]]) {
+    const update=(snap,removed=false)=>{
+      if(session!==generation)return;
+      const previous=collection[snap.key], next=removed?null:snap.val();
+      if(path==='monitorPlayers'){
+        if(!next){selected.delete(snap.key);rowNodes.delete(snap.key);}
+        if(!previous||!next||previous.credits!==next.credits)ranks=null;
+        feedDirty=true;
+      }
+      if(next===null)delete collection[snap.key];else collection[snap.key]=next;
+      $('updated').textContent='最後同步 '+date(Date.now()+offset);scheduleRender();
+    };
+    const reference=dbSdk.ref(db,path);
+    watches.push(dbSdk.onChildAdded(reference,snap=>update(snap),failed),dbSdk.onChildChanged(reference,snap=>update(snap),failed),dbSdk.onChildRemoved(reference,snap=>update(snap,true),failed));
+  }
 });
 setInterval(()=>{if(user&&rows.some(p=>p.running&&p.lockedUntil<=Date.now()+offset))scheduleRender();},1000);

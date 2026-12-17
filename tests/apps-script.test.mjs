@@ -10,6 +10,7 @@ function fixture(email = 'tester@example.com') {
   const store = { serviceStatus: { gameEnabled: true }, players: {}, leaderboard: {}, auditEvents: {} };
   const properties = new Map([['DRAW_SECRET', 'test-only-secret']]);
   const cached = new Map();
+  const io = { batches: [], patches: [], reads: [] }; let failedRead = null;
   const claims = { aud: 'small-mary-vincenttuan', iss: 'https://securetoken.google.com/small-mary-vincenttuan', sub: 'tester', exp: 9999999999, firebase: { sign_in_provider: 'google.com' } };
   const token = 'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
   const response = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
@@ -31,7 +32,11 @@ function fixture(email = 'tester@example.com') {
       }
       assert.equal(options.headers.Authorization, 'Bearer test-owner-token');
       const path = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean);
-      if (options.method === 'get') return response(200, path.reduce((data, key) => data?.[key], store) ?? null);
+      if (options.method === 'get') {
+        io.reads.push({ path: path.join('/'), held });
+        if (path.join('/') === failedRead) return response(503, {});
+        return response(200, path.reduce((data, key) => data?.[key], store) ?? null);
+      }
       if (options.method === 'put' && path.join('/') === 'backendChecks/latestRuntime') {
         store.backendChecks.latestRuntime = JSON.parse(options.payload);
         return response(200, store.backendChecks.latestRuntime);
@@ -42,26 +47,58 @@ function fixture(email = 'tester@example.com') {
       if (options.method === 'put' && path[0] === 'monitorAlerts') { store.monitorAlerts ||= {}; store.monitorAlerts[path[1]]=JSON.parse(options.payload);return response(200,{}); }
       assert.equal(options.method, 'patch'); assert.equal(path.length, 0);
       const updates = JSON.parse(options.payload);
+      io.patches.push(updates);
       const campaign = updates['rewardCampaigns/reopening-20261216'];
       const gift = Object.keys(updates).some(key => key.startsWith('giftTransfers/') || key.endsWith('/giftLedger'));
       const admin = Object.keys(updates).some(k=>k.startsWith('adminAudit/'));
       const boot = Object.hasOwn(updates,'serviceStatus/monitorEnabled');
-      if (!admin && !boot) assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : gift ? (Object.keys(updates).some(k=>k.startsWith('giftTransfers/')) ? 11 : 7) : Object.keys(updates).some(k=>k.startsWith('players/')) ? 4 : 3, 'wallet, ranking, audit, monitoring and ledger share one PATCH');
+      if (!admin && !boot) assert.equal(Object.keys(updates).length, campaign ? campaign.count * 3 + 1 : gift ? (Object.keys(updates).some(k=>k.startsWith('giftTransfers/')) ? 11 : 7) : Object.keys(updates).some(k=>k.startsWith('players/')) ? (Object.keys(updates).some(k=>k.startsWith('leaderboard/')) ? 4 : 3) : 3, 'wallet, changed ranking, audit, monitoring and ledger share one PATCH');
       for (const [key, value] of Object.entries(updates)) {
         const parts = key.split('/'); let parent = store;
         for (const part of parts.slice(0, -1)) parent = parent[part] ||= {};
         parent[parts.at(-1)] = value;
       }
       if (failAfterWrite) { failAfterWrite = false; throw new Error('lost response after commit'); }
-      return response(200, updates);
+      assert.equal(new URL(url).searchParams.get('print'), 'silent');
+      return response(204, null);
+    }, fetchAll(requests) {
+      assert.ok(held, 'authoritative batch reads require the existing global lock');
+      io.batches.push(requests.map(request => new URL(request.url).pathname));
+      return requests.map(({url, ...options}) => this.fetch(url, options));
     } },
   });
   vm.runInContext(source, context);
-  return { store, properties, token, context,
+  return { store, properties, token, context, io, failRead(path) { failedRead = path; },
     advance(ms) { now += ms; }, loseReply() { failAfterWrite = true; },
     post(command, idToken = token) { return JSON.parse(context.doPost({ postData: { contents: JSON.stringify({ command, idToken }) } }).body); } };
 }
 const command = (action, revision, args = {}, id = action) => ({ action, args, revision, requestId: `${id}_request_000000000001` });
+
+test('score reads share one locked batch and bonus-only changes do not broadcast leaderboard revisions', () => {
+  const f = fixture(); assert.equal(f.post(command('open')).ok, true);
+  assert.equal(f.io.batches.length, 1); assert.equal(f.io.batches[0].length, 2);
+  f.advance(6000); f.context.serverRandom = () => 3;
+  assert.equal(f.post(command('playSelection', 0, {bets:[1,0,0,0,0,0,0,0]})).ok, true);
+  const ranking = structuredClone(f.store.leaderboard.tester);
+  f.advance(6000); f.context.serverRandom = () => 9;
+  assert.equal(f.post(command('guess', 1, {choice:'big'})).ok, true);
+  assert.deepEqual(f.store.leaderboard.tester, ranking);
+  assert.equal(f.io.patches.at(-1)['leaderboard/tester'], undefined);
+  assert.ok(f.io.patches.at(-1)['players/tester']);
+  f.advance(6000); assert.equal(f.post(command('collect', 2)).ok, true);
+  assert.ok(f.store.leaderboard.tester.credits > ranking.credits);
+  assert.ok(f.io.reads.filter(x=>x.path.startsWith('players/')).every(x=>x.held));
+});
+
+test('partial batch failure cannot write points; public search releases the score lock before directory reads', () => {
+  const f = fixture(); f.post(command('open')); const before = JSON.stringify(f.store.players);
+  f.failRead('serviceStatus'); f.advance(6000);
+  assert.equal(f.post(command('playSelection', 0, {bets:[1,0,0,0,0,0,0,0]})).error.code, 'unavailable');
+  assert.equal(JSON.stringify(f.store.players), before);
+  f.failRead(null); f.store.serviceStatus.giftsEnabled = true;
+  assert.equal(f.post(command('findPlayers', 0, {query:'測試',offset:0})).ok, true);
+  assert.equal(f.io.reads.findLast(x=>x.path==='leaderboard').held, false);
+});
 
 test('HTTP admin batch is developer-only, atomic, replay-safe and separated in the ledger', () => {
   const denied=fixture();denied.post(command('open'));

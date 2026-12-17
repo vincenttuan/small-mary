@@ -659,14 +659,25 @@ const DATABASE_URL = 'https://small-mary-vincenttuan-default-rtdb.asia-southeast
 const MAX_ACTIONS_PER_DAY = 3500;
 
 function backendJson(value) { return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON); }
+function databaseResponse(response) {
+  const code = response.getResponseCode();
+  if (code < 200 || code >= 300) throw new GameError('unavailable', '雲端存檔暫時無法存取。');
+  return code === 204 ? null : JSON.parse(response.getContentText());
+}
 function databaseRequest(path, method, data) {
-  const response = UrlFetchApp.fetch(DATABASE_URL + path + '.json', {
+  const silent = ['put', 'patch'].includes(method);
+  const response = UrlFetchApp.fetch(DATABASE_URL + path + '.json' + (silent ? '?print=silent' : ''), {
     method: method || 'get', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
     ...(data === undefined ? {} : { payload: JSON.stringify(data) }),
   });
-  if (response.getResponseCode() < 200 || response.getResponseCode() >= 300) throw new GameError('unavailable', '雲端存檔暫時無法存取。');
-  return JSON.parse(response.getContentText());
+  return databaseResponse(response);
+}
+function databaseReadMany(paths) {
+  const headers = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  // Reads remain inside ScriptLock; no balance cache or stale pre-lock snapshots.
+  return UrlFetchApp.fetchAll(paths.map(path => ({ url: DATABASE_URL + path + '.json',
+    method: 'get', headers, muteHttpExceptions: true }))).map(databaseResponse);
 }
 function setupBackend() {
   const properties = PropertiesService.getScriptProperties();
@@ -765,8 +776,7 @@ function doPost(event) {
         return backendJson({ ok: true, data: planned.receipt });
       }
       const target = command.args.targetUid;
-      const previous = databaseRequest('/adminAudit/' + command.requestId);
-      const current = previous ? null : databaseRequest('/players/' + target);
+      const [previous, current] = databaseReadMany(['/adminAudit/' + command.requestId, '/players/' + target]);
       const planned = planModeration(current, command, user, previous, Date.now());
       if (!planned.duplicate) {
         const projection = monitorProjection(planned.record, null, planned.event);
@@ -779,7 +789,10 @@ function doPost(event) {
       }
       return backendJson({ ok: true, data: planned.receipt });
     }
-    const status = databaseRequest('/serviceStatus');
+    const paths = ['/serviceStatus', '/players/' + user.uid];
+    if (command.action === 'gift') paths.push('/giftTransfers/' + user.uid + '/' + command.requestId,
+      '/players/' + command.args.recipientUid, '/leaderboard/' + command.args.recipientUid);
+    const [status, current, ledger, receiver, recipientRanking] = databaseReadMany(paths);
     if (status?.gameEnabled !== true && !(status?.developerTesting === true && isDeveloper(user))) throw new GameError('unavailable', status?.message || '安全維護中，存檔已保留。');
     if (command.action === 'checkIn' && status?.dailyCheckInEnabled !== true) throw new GameError('unavailable', '每日打卡尚未開放，請稍後再試。');
     if (['gift', 'findPlayers'].includes(command.action) && status?.giftsEnabled !== true) throw new GameError('unavailable', '贈送功能尚未開放，請稍後再試。');
@@ -790,7 +803,6 @@ function doPost(event) {
     const cost = command.action === 'gift' ? 3 : 1;
     if (used + cost > MAX_ACTIONS_PER_DAY) throw new GameError('resource-exhausted', '今日免費服務額度已達上限，明日再試；積分已保留。');
     properties.setProperty('DAILY_USAGE', JSON.stringify({ day, count: used + cost }));
-    const current = databaseRequest('/players/' + user.uid);
     assertAccountActive(current);
     if (command.action === 'findPlayers') {
       readAccount(current);
@@ -798,13 +810,12 @@ function doPost(event) {
       const last = Number(cache.get(key) || 0);
       if (Date.now() - last < 700) throw new GameError('resource-exhausted', '搜尋太快，請稍候再試。');
       cache.put(key, String(Date.now()), 10);
+      // Only public directory search remains; it must not stall score writes.
+      lock.releaseLock(); lock = null;
       return backendJson({ ok: true, data: searchGiftPlayers(giftSearchDirectory(), command.args.query, command.args.offset, user.uid) });
     }
     if (command.action === 'gift') {
       const { recipientUid } = command.args;
-      const ledger = databaseRequest('/giftTransfers/' + user.uid + '/' + command.requestId);
-      const receiver = ledger ? null : databaseRequest('/players/' + recipientUid);
-      const recipientRanking = ledger ? null : databaseRequest('/leaderboard/' + recipientUid);
       const gift = planGift(current, receiver, command, user, recipientRanking, ledger, Date.now());
       if (!gift.duplicate) {
         const updates = {};
@@ -833,9 +844,13 @@ function doPost(event) {
     if (!applied.duplicate) {
       // One atomic multi-location PATCH: wallet, ranking and audit cannot diverge.
       const updates = {};
-      updates['monitorPlayers/' + user.uid] = monitorProjection(record, rankingEntry(user, record), record.engine.lastEvent, user);
+      const ranking = rankingEntry(user, record), previousProfile = current?.monitorMeta?.profile;
+      updates['monitorPlayers/' + user.uid] = monitorProjection(record, ranking, record.engine.lastEvent, user);
       updates['players/' + user.uid] = record;
-      updates['leaderboard/' + user.uid] = rankingEntry(user, record);
+      // Guess/bonus-only events do not change the public ranking. Avoid broadcasting
+      // a revision-only update to every player with the leaderboard open.
+      if (command.action === 'open' || current?.game?.credits !== record.game.credits || !previousProfile ||
+          ['name','photoURL','country'].some(key => previousProfile[key] !== ranking[key])) updates['leaderboard/' + user.uid] = ranking;
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
       databaseRequest('/', 'patch', updates);
     }
@@ -844,6 +859,8 @@ function doPost(event) {
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
       onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
   } catch (error) {
+    // Rejections have no monetary writes left; telemetry must not hold the queue.
+    if (lock?.hasLock()) { lock.releaseLock(); lock = null; }
     const known = error instanceof GameError;
     // Aggregate only authenticated validation failures. Retries, stale revisions,
     // outages and high winnings are not treated as proof of cheating.
@@ -1018,7 +1035,17 @@ function verifyBackendRuntime() {
   rejected = false; try { assertAccountActive(suspended.record); } catch (e) { rejected = e.code === 'permission-denied'; }
   check(rejected, 'suspension enforcement');
   databaseRequest('/', 'patch', { [root + '/monitorGrant']: grantPlan.receipt, [root + '/monitorProjection']: projection, [root + '/monitorSuspension']: suspended.receipt });
-  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts', 'admin grant', 'admin grant replay', 'monitor sources', 'suspension enforcement'], syntheticOnly: true };
+  const paths = ['/record','/ranking','/event'].map(suffix => '/' + root + suffix);
+  let started = Date.now();
+  const sequential = paths.map(path => databaseRequest(path)), sequentialMs = Date.now() - started;
+  const readLock = LockService.getScriptLock(); readLock.waitLock(10000);
+  let parallelMs;
+  try {
+    started = Date.now(); const parallel = databaseReadMany(paths); parallelMs = Date.now() - started;
+    check(JSON.stringify(parallel) === JSON.stringify(sequential), 'parallel read consistency');
+  } finally { readLock.releaseLock(); }
+  const result = { passed: true, at: Date.now(), checks: ['persistence', 'replay', 'welcome', 'bet', 'refund', 'Run cooldown', 'payout', 'guess', 'collect', 'random', 'reopening reward', 'daily check-in', 'small symbol payouts', 'gifts', 'developer gifts', 'admin grant', 'admin grant replay', 'monitor sources', 'suspension enforcement', 'parallel read consistency', 'silent writes'], syntheticOnly: true,
+    performance: { sequentialMs, parallelMs, readCount: 3 } };
   databaseRequest('/backendChecks/latestRuntime', 'put', result);
   console.log(JSON.stringify(result));
 }
