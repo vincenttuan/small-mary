@@ -1,11 +1,11 @@
-import { createArcadeAuth } from './arcade-auth.js?v=67a8ce1752a598ae';
-import { readAccount, isDeveloper } from './account-state.js?v=67a8ce1752a598ae';
-import { rankLeaderboard } from './leaderboard.js?v=67a8ce1752a598ae';
-import { createAccountStream } from './account-stream.js?v=67a8ce1752a598ae';
-import { sendBackend } from './backend-transport.js?v=67a8ce1752a598ae';
-import { createCooldownGate } from './cooldown-gate.js?v=67a8ce1752a598ae';
-import { createCommandConfirmation } from './command-confirmation.js?v=67a8ce1752a598ae';
-import { createPresence } from './presence.js?v=67a8ce1752a598ae';
+import { createArcadeAuth } from './arcade-auth.js?v=88d697685c9b503c';
+import { readAccount, isDeveloper } from './account-state.js?v=88d697685c9b503c';
+import { rankLeaderboard } from './leaderboard.js?v=88d697685c9b503c';
+import { createAccountStream } from './account-stream.js?v=88d697685c9b503c';
+import { sendBackend } from './backend-transport.js?v=88d697685c9b503c';
+import { createCooldownGate } from './cooldown-gate.js?v=88d697685c9b503c';
+import { createCommandConfirmation } from './command-confirmation.js?v=88d697685c9b503c';
+import { createPresence } from './presence.js?v=88d697685c9b503c';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -44,11 +44,14 @@ export async function connectAccount({ onSession, onState, onConnection, onError
   });
   function updateService(status, resume = true) {
     serviceStatus = status;
-    enabled = !moderation?.suspended && (status?.gameEnabled === true || (status?.developerTesting === true && isDeveloper(currentUser)));
+    enabled = !moderation?.suspended && (status?.gameEnabled === true || (status?.gameEnabled === false && status?.developerTesting === true && isDeveloper(currentUser)));
     endpoint = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(status?.apiUrl || '') ? status.apiUrl : '';
     const notice = document.getElementById('maintenance-notice');
     notice.hidden = status?.gameEnabled === true && !moderation?.suspended;
-    if (!notice.hidden) notice.textContent = moderation?.suspended ? '帳號已暫停：' + moderation.reason : enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。' : status?.message || '安全升級中，已暫停遊戲，現有存檔保留。';
+    if (!notice.hidden) notice.textContent = moderation?.suspended ? '帳號已暫停：' + moderation.reason
+      : status?.gameEnabled !== false ? '正在連線，確認遊戲服務狀態…'
+      : enabled ? '維護測試中：目前僅開放開發者帳號，其他玩家仍暫停。'
+      : status.message || '系統維護中，已暫停遊戲，現有存檔保留。';
     onConnection(connected && enabled);
     onService(status);
     if (resume) accountStream?.resume();

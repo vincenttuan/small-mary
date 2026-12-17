@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="67a8ce1752a598ae">
+<meta name="app-build" content="88d697685c9b503c">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffff99">
 <meta name="description" content="原版彩虹機台小瑪莉，復古七段數字、跑燈與比大小。手機電腦都能玩。">
@@ -12,25 +12,25 @@
 <meta property="og:url" content="https://vincenttuan.github.io/small-mary/player.html?openExternalBrowser=1">
 <meta property="og:image" content="https://vincenttuan.github.io/small-mary/assets/images/Background05.jpg">
 <meta property="og:image:alt" content="小瑪莉復古彩虹水果機台">
-<title>小瑪莉 BAR 台｜復古原版 v1.7.1</title>
+<title>小瑪莉 BAR 台｜復古原版 v1.7.2</title>
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js" crossorigin>
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.0/firebase-database.js" crossorigin>
-<link rel="icon" href="./assets/images/Apple.png?v=67a8ce1752a598ae">
-<link rel="stylesheet" href="./css/player.css?v=67a8ce1752a598ae">
-<script type="module" src="./js/bootstrap.js?v=67a8ce1752a598ae"></script>
-<script type="module" src="./js/haptics.js?v=67a8ce1752a598ae"></script>
+<link rel="icon" href="./assets/images/Apple.png?v=88d697685c9b503c">
+<link rel="stylesheet" href="./css/player.css?v=88d697685c9b503c">
+<script type="module" src="./js/bootstrap.js?v=88d697685c9b503c"></script>
+<script type="module" src="./js/haptics.js?v=88d697685c9b503c"></script>
 </head>
 <body>
 <main class="app-shell">
   <div class="lobby-strip"><a class="lobby-link" href="https://vincenttuan.github.io/arcade-lobby/">⌂ 遊戲大廳</a><button id="login-open" type="button" disabled>Google 登入</button></div>
-  <link rel="stylesheet" href="./css/game-links.css?v=67a8ce1752a598ae"><nav class="arcade-game-links" aria-label="切換街機遊戲"><span data-game="small-mary" aria-current="page">小瑪莉</span><a href="https://vincenttuan.github.io/golden-poker-5pk/" data-game="golden-poker-5pk">金撲克 5PK</a><a href="https://vincenttuan.github.io/golden-poker-7pk/" data-game="golden-poker-7pk">金撲克 7PK</a></nav><script src="./js/game-links.js?v=67a8ce1752a598ae" defer></script>
+  <link rel="stylesheet" href="./css/game-links.css?v=88d697685c9b503c"><nav class="arcade-game-links" aria-label="切換街機遊戲"><span data-game="small-mary" aria-current="page">小瑪莉</span><a href="https://vincenttuan.github.io/golden-poker-5pk/" data-game="golden-poker-5pk">金撲克 5PK</a><a href="https://vincenttuan.github.io/golden-poker-7pk/" data-game="golden-poker-7pk">金撲克 7PK</a></nav><script src="./js/game-links.js?v=88d697685c9b503c" defer></script>
   <div id="update-notice" class="notice" role="status" hidden></div>
   <div id="arcade-auth-notice" class="notice" role="status" hidden><span id="arcade-auth-text"></span><button id="arcade-login-retry" type="button" hidden>同步三款登入</button></div>
-  <div id="maintenance-notice" class="notice" role="alert">安全升級中：已暫停押注與計分，現有存檔保留。完成修補後恢復遊戲。</div>
+  <div id="maintenance-notice" class="notice" role="alert">正在連線，確認遊戲服務狀態…</div>
   <div id="reopening-notice" class="reopening-notice" hidden><span>★ 遊戲重新開放！既有帳號已補發 200 點，登入即可查看。</span><button id="reopening-close" type="button" aria-label="關閉重新開放公告">✕</button></div>
-  <header class="topbar"><h1>小瑪莉 BAR 台 <span class="title-version">- v1.7.1</span></h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
+  <header class="topbar"><h1>小瑪莉 BAR 台 <span class="title-version">- v1.7.2</span></h1><div><button id="sound" type="button" aria-pressed="true"><span id="sound-icon">♫</span> <span id="sound-label">音效開</span></button><button id="leaderboard-open" type="button">排行榜</button><button id="help" type="button">玩法</button></div></header>
   <div id="storage-warning" class="notice" role="status" hidden></div>
   <button id="music-retry" class="notice" type="button" hidden>點一下恢復遊戲音樂</button>
   <dialog id="login-dialog" class="login-prompt" aria-labelledby="login-title">
@@ -58,7 +58,7 @@
     <button id="logout" type="button" title="登出小瑪莉、5PK 與 7PK">登出三款</button>
   </div>
   <section id="machine" class="machine" aria-label="復古小瑪莉機台">
-    <img class="machine-background" src="./assets/images/Background05.jpg?v=67a8ce1752a598ae" alt="原版彩虹背景水果機台" draggable="false">
+    <img class="machine-background" src="./assets/images/Background05.jpg?v=88d697685c9b503c" alt="原版彩虹背景水果機台" draggable="false">
     <div id="board" class="board" aria-label="24 格水果跑燈盤"></div>
     <output id="bonus" class="number-display bonus-display" aria-label="本次獎分" aria-live="polite"></output>
     <output id="credits" class="number-display credits-display" aria-label="目前積分" aria-live="polite"></output>
@@ -87,7 +87,7 @@
     <h2 id="share-title">邀朋友一起玩</h2>
     <p class="share-intro">朋友在旁邊？掃一下就能玩。<br>不在身邊，也能把復古樂趣傳給他！</p>
     <figure class="share-qr">
-      <img src="./assets/images/share-qr.png?v=67a8ce1752a598ae" width="208" height="208" loading="lazy" alt="掃描 QR Code 開啟小瑪莉遊戲，使用外部瀏覽器網址">
+      <img src="./assets/images/share-qr.png?v=88d697685c9b503c" width="208" height="208" loading="lazy" alt="掃描 QR Code 開啟小瑪莉遊戲，使用外部瀏覽器網址">
       <figcaption>打開手機相機，掃碼一起玩</figcaption>
     </figure>
     <p id="share-description" class="share-description">一起玩復古小瑪莉！🍎 跑馬燈、猜大小，手機電腦都能玩。Google 登入首次 500 點，每日打卡再領 150 點。純娛樂積分，快來挑戰排行榜！</p>
@@ -95,7 +95,7 @@
       <button id="share-native" class="share-primary" type="button">↗ 分享給好友</button>
       <a id="share-line" class="share-line" target="_blank" rel="noopener noreferrer" href="https://social-plugins.line.me/lineit/share?url=https%3A%2F%2Fvincenttuan.github.io%2Fsmall-mary%2Fplayer.html%3FopenExternalBrowser%3D1&amp;text=%E4%B8%80%E8%B5%B7%E7%8E%A9%E5%BE%A9%E5%8F%A4%E5%B0%8F%E7%91%AA%E8%8E%89%EF%BC%81">傳給 LINE 好友</a>
       <button id="share-copy" type="button">複製介紹＋連結</button>
-      <a href="./assets/images/share-qr.png?v=67a8ce1752a598ae" download="小瑪莉-分享QR.png">儲存 QR Code</a>
+      <a href="./assets/images/share-qr.png?v=88d697685c9b503c" download="小瑪莉-分享QR.png">儲存 QR Code</a>
     </div>
     <p class="share-hint">FB、IG 或其他 App：使用分享選單，或複製介紹後貼上。<br>也可以儲存 QR Code，放進貼文或限時動態。</p>
     <p id="share-status" class="share-status" role="status" aria-live="polite"></p>

@@ -23,6 +23,7 @@ async function fixture(userOverrides = {}) {
     providerData: [{ providerId: 'google.com' }], getIdToken: async () => 'test-token', ...userOverrides };
   let record = applyCommand(null, { action: 'open', args: {}, requestId: 'initial-request-id' }, user, { now: clock }).record;
   const status = { gameEnabled: true, apiUrl: 'https://script.google.com/macros/s/test-deployment/exec' };
+  const notice = {}, connections = [];
   const listeners = new Map(), calls = [], states = [], reads = [], presenceUpdates = [], authCalls = [];
   const snapshot = value => ({ val: () => value });
   const emit = (path, value) => listeners.get(path)?.(snapshot(value));
@@ -52,15 +53,15 @@ async function fixture(userOverrides = {}) {
     createCommandConfirmation, createCooldownGate: () => createCooldownGate({ wallNow: () => clock, now: () => clock,
       sleep: async ms => { clock += ms; } }),
     firebaseConfig: {}, loadSdk: file => sdk[file],
-    document: { getElementById: () => ({}) }, crypto: { randomUUID: () => `unique-request-${++id}` },
+    document: { getElementById: () => notice }, crypto: { randomUUID: () => `unique-request-${++id}` },
     AbortSignal: { timeout() {} },
     fetch: (url, options) => { const http = deferred(); calls.push({ http, command: JSON.parse(options.body).command }); return http.promise; },
   });
   vm.runInContext(source + '\nglobalThis.connect = connectAccount;', context);
   const service = await context.connect({ onSession() {}, onState: (state, revision) => states.push({ state, revision }),
-    onConnection() {}, onLeaderboardPresence: value => presenceUpdates.push(value), onError: error => { throw error; } });
+    onConnection: value => connections.push(value), onLeaderboardPresence: value => presenceUpdates.push(value), onError: error => { throw error; } });
   await authChanged(user);
-  return { service, calls, states, reads, listeners, presenceUpdates, authCalls, emit,
+  return { service, calls, states, reads, listeners, presenceUpdates, authCalls, emit, notice, connections, record: () => record,
     switchToPlayer: () => authChanged({ ...user, email: 'player@example.com' }),
     commit(index, draw = 3) {
       const command = calls[index].command;
@@ -148,5 +149,31 @@ test('reload account keeps one subscription and does not ask Google to sign in a
   assert.equal(f.authCalls.length, 0); assert.equal(f.reads.length, 0);
   f.emit('.info/connected', false); f.emit('.info/connected', true);
   assert.equal(f.states.at(-1).state.credits, 500);
+  await f.logout();
+});
+
+
+test('unknown service is neutral and blocked; explicit maintenance remains enforced', async () => {
+  const f = await fixture();
+  for (const unknown of [null, {}, { message: 'stale maintenance text' }]) {
+    f.emit('serviceStatus', unknown);
+    assert.equal(f.notice.textContent, '正在連線，確認遊戲服務狀態…');
+    assert.equal(f.notice.hidden, false); assert.equal(f.connections.at(-1), false);
+  }
+  f.emit('serviceStatus', { gameEnabled: false, message: '系統維護中' });
+  assert.equal(f.notice.textContent, '系統維護中'); assert.equal(f.connections.at(-1), false);
+  f.emit('serviceStatus', { gameEnabled: true });
+  assert.equal(f.notice.hidden, true); assert.equal(f.connections.at(-1), true);
+  f.emit('players/synthetic-player', { ...f.record(), moderation: { suspended: true, reason: '測試停權' } });
+  assert.match(f.notice.textContent, /帳號已暫停/); assert.equal(f.connections.at(-1), false);
+  await f.logout();
+});
+
+test('developer-only maintenance needs explicit service state, not an incomplete snapshot', async () => {
+  const f = await fixture({ email: 'vincenttuan@gmail.com' });
+  f.emit('serviceStatus', { developerTesting: true });
+  assert.equal(f.connections.at(-1), false); assert.match(f.notice.textContent, /正在連線/);
+  f.emit('serviceStatus', { gameEnabled: false, developerTesting: true });
+  assert.equal(f.connections.at(-1), true); assert.match(f.notice.textContent, /維護測試中/);
   await f.logout();
 });

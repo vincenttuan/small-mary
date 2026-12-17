@@ -1,4 +1,4 @@
-import { dailyReceipt } from './daily-check-in.js?v=67a8ce1752a598ae';
+import { dailyReceipt } from './daily-check-in.js?v=88d697685c9b503c';
 const CAMPAIGN = 'reopening-20261216';
 
 export function incomingGift(receipt, uid) {
