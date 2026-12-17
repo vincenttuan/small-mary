@@ -1,9 +1,9 @@
-import { installVersionChecks } from './app-update.js?v=8f85cc9a0229a558';
+import { installVersionChecks } from './app-update.js?v=0e9d64dd2bf9d8d8';
 
 const updates = installVersionChecks();
 if (!await updates.check({ startup: true })) {
   try {
-    await Promise.all([import('./player.js?v=8f85cc9a0229a558'), import('./share.js?v=8f85cc9a0229a558')]);
+    await Promise.all([import('./player.js?v=0e9d64dd2bf9d8d8'), import('./share.js?v=0e9d64dd2bf9d8d8')]);
   } catch {
     const notice = document.getElementById('update-notice');
     notice.hidden = false;

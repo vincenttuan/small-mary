@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>5PK 收分音效預覽</title>
+<style>body{background:#ffff99;color:#25210c;font-family:Arial,sans-serif;max-width:480px;margin:32px auto;padding:16px}button{padding:12px;margin:6px;font-size:16px}dl{display:grid;grid-template-columns:1fr 1fr;font-size:28px}dd{margin:12px;color:#b00;font-family:monospace}p{line-height:1.6}</style>
+<script type="module" src="../js/haptics.js"></script></head><body><h1>5PK 收分音效預覽</h1><p>只有合成分數，可直接試聽；不登入、不更改玩家積分。</p>
+<dl><dt>Bonus</dt><dt>Credits</dt><dd id="bonus">0</dd><dd id="credits">500</dd></dl>
+<div id="choices"><button data-amount="5">收 5 分</button><button data-amount="50">收 50 分</button><button data-amount="500">收 500 分</button><button data-amount="5000">收 5,000 分</button></div>
+<button id="mute" aria-pressed="false">音效：開</button><p id="status" role="status">請按收分試聽。</p>
+<script type="module">
+import {animateCollection,collectionTiming} from '../js/collection.js';
+import {createMusicPlayer} from '../js/music.js';
+const $=id=>document.getElementById(id),music=createMusicPlayer();let muted=false,controller;
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'音效：關':'音效：開';$('mute').setAttribute('aria-pressed',String(muted));if(muted)music.stopCollectionSounds();else music.unlock();};
+for(const button of document.querySelectorAll('[data-amount]'))button.onclick=async()=>{
+  music.unlock();controller=new AbortController();const amount=Number(button.dataset.amount);let previous=amount;
+  document.querySelectorAll('[data-amount]').forEach(b=>b.disabled=true);if(!muted)music.playCollectionSound('button');
+  $('status').textContent=`收分中 · 速度 ${collectionTiming(amount).speed}`;
+  await animateCollection({amount,credits:500,signal:controller.signal,onStep:values=>{
+    $('bonus').textContent=values.bonus;$('credits').textContent=values.credits;
+    if(values.bonus<previous&&!muted&&!document.hidden)music.playCollectionSound('count');previous=values.bonus;
+  }});
+  music.stopCollectionSounds();if(!controller.signal.aborted&&!muted&&!document.hidden)music.playCollectionSound('collect');
+  $('status').textContent=controller.signal.aborted?'預覽已停止。':`預覽完成，合成積分 ${500+amount}；未發放真實分數。`;
+  document.querySelectorAll('[data-amount]').forEach(b=>b.disabled=false);
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){controller?.abort();music.stopCollectionSounds();}});
+</script></body></html>

@@ -17,12 +17,12 @@ function frames() {
   };
 }
 
-test('small collection keeps individual points visible, including after a delayed frame', async () => {
+test('small collection uses the 5PK minimum duration and individual final points', async () => {
   const clock = frames(), values = [];
   const done = animateCollection({ amount: 3, credits: 960,
     onStep: value => values.push(value), ...clock });
-  clock.tick(0); clock.tick(16); assert.equal(values.length, 1);
-  clock.tick(32); clock.tick(10000); clock.tick(10032);
+  clock.tick(0); clock.tick(384); assert.equal(values.length, 1);
+  clock.tick(416); clock.tick(448); clock.tick(480);
   await done;
   assert.deepEqual(values, [
     { bonus: 3, credits: 960 }, { bonus: 2, credits: 961 },
@@ -35,8 +35,16 @@ test('award size selects one through five speeds with bounded duration', () => {
   assert.deepEqual([50, 51, 150, 151, 300, 301, 500, 501, 1000000].map(n => collectionTiming(n).speed), [1,2,2,3,3,4,4,5,5]);
   for (const n of [5, 50, 150, 300, 500, 1000, 1000000000000]) {
     assert.ok(collectionTiming(n).duration <= 3200);
-    assert.ok(collectionTiming(n).duration <= n * 32);
+    assert.ok(collectionTiming(n).duration >= 480);
   }
+});
+
+test('a delayed frame finishes within the 5PK deadline instead of prolonging collection', async () => {
+  const clock = frames(), values = [];
+  const done = animateCollection({ amount: 10000, credits: 100, onStep: v => values.push(v), ...clock });
+  clock.tick(0); clock.tick(9000); await done;
+  assert.deepEqual(values.at(-1), { bonus: 0, credits: 10100 });
+  assert.equal(clock.size(), 0);
 });
 
 test('large awards finish promptly, preserve every point and end with five one-point steps', async () => {

@@ -109,14 +109,15 @@ test('muted guess Run keeps its audio clock and stops a pending download safely'
   resolve('Run'); await playback;
   assert.equal(slow.sources.length, 0);
 });
-test('Score switches to looping uDo until collection finishes', async () => {
+test('Score silences the win loop so synchronized 5PK counting tones can play', async () => {
   const f = fixture(); f.unlock(); await flush();
   f.player.setTrack('Bingo2B'); await flush();
   f.player.setTrack(roundMusic({ sound: true, bonus: 0, collecting: true })); await flush();
   assert.equal(f.sources[0].stops, 1);
-  assert.equal(f.sources[1].buffer.name, 'uDo'); assert.equal(f.sources[1].loop, true);
+  assert.equal(f.sources.length, 1);
+  assert.equal(roundMusic({ sound: true, bonus: 100, collecting: true }), null);
   f.player.setTrack(roundMusic({ sound: true, bonus: 0 }));
-  assert.equal(f.sources[1].stops, 1);
+  assert.equal(f.sources.length, 1);
 });
 test('unbet outcomes, mute and hidden pages have no win music', () => {
   const state = initialState(); state.bets[0] = 1;

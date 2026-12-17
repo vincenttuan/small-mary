@@ -1,6 +1,8 @@
+import { createCollectionSound } from './collection-sound.js?v=0e9d64dd2bf9d8d8';
+
 export function roundMusic({ sound, hidden, bonus, pending, guessing = false, collecting = false }) {
   if (!sound || hidden) return null;
-  if (collecting) return 'uDo';
+  if (collecting) return null;
   // The guess timeline owns its one-shot Run soundtrack.
   if (guessing) return null;
   return bonus > 0 && !pending ? 'Bingo2B' : null;
@@ -11,7 +13,7 @@ export function roundMusic({ sound, hidden, bonus, pending, guessing = false, co
 export function createMusicPlayer({
   createContext = () => new (globalThis.AudioContext || globalThis.webkitAudioContext)(),
   load = async name => {
-    const response = await fetch(`./assets/sounds/${name}.mp3?v=8f85cc9a0229a558`);
+    const response = await fetch(`./assets/sounds/${name}.mp3?v=0e9d64dd2bf9d8d8`);
     if (!response.ok) throw new Error(`音樂載入失敗：${name}`);
     return response.arrayBuffer();
   },
@@ -20,6 +22,7 @@ export function createMusicPlayer({
   let context, gain, source, wanted = null, playing = null, generation = 0;
   let starting = null;
   const buffers = new Map();
+  const collectionSound = createCollectionSound(() => context);
 
   function report(status, track = wanted) { onStatus({ status, track }); }
   function stop() {
@@ -64,6 +67,8 @@ export function createMusicPlayer({
     finally { if (starting === ticket) starting = null; }
   }
   return {
+    playCollectionSound: collectionSound.play,
+    stopCollectionSounds: collectionSound.stop,
     createRunSound() {
       const events = new EventTarget();
       let runSource = null, runGain = null, decoded = null;

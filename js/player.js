@@ -1,16 +1,16 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
-  guessMultiplier } from './core.js?v=8f85cc9a0229a558';
-import { playRunTimeline, liveWheel } from './run-timing.js?v=8f85cc9a0229a558';
-import { bootAccountUI } from './account-ui.js?v=8f85cc9a0229a558';
-import { createRewardNotice } from './reward-notice.js?v=8f85cc9a0229a558';
-import { createGiftUI } from './gift-ui.js?v=8f85cc9a0229a558';
-import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=8f85cc9a0229a558';
-import { previewSelection, sameBetBalance } from './bet-selection.js?v=8f85cc9a0229a558';
-import { withImmediateFeedback } from './action-feedback.js?v=8f85cc9a0229a558';
-import { animateCollection, collectionTiming } from './collection.js?v=8f85cc9a0229a558';
-import { createMusicPlayer, roundMusic } from './music.js?v=8f85cc9a0229a558';
-import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=8f85cc9a0229a558';
-import { setupPrediction, bestSelection } from './prediction.js?v=8f85cc9a0229a558';
+  guessMultiplier } from './core.js?v=0e9d64dd2bf9d8d8';
+import { playRunTimeline, liveWheel } from './run-timing.js?v=0e9d64dd2bf9d8d8';
+import { bootAccountUI } from './account-ui.js?v=0e9d64dd2bf9d8d8';
+import { createRewardNotice } from './reward-notice.js?v=0e9d64dd2bf9d8d8';
+import { createGiftUI } from './gift-ui.js?v=0e9d64dd2bf9d8d8';
+import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=0e9d64dd2bf9d8d8';
+import { previewSelection, sameBetBalance } from './bet-selection.js?v=0e9d64dd2bf9d8d8';
+import { withImmediateFeedback } from './action-feedback.js?v=0e9d64dd2bf9d8d8';
+import { animateCollection, collectionTiming } from './collection.js?v=0e9d64dd2bf9d8d8';
+import { createMusicPlayer, roundMusic } from './music.js?v=0e9d64dd2bf9d8d8';
+import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=0e9d64dd2bf9d8d8';
+import { setupPrediction, bestSelection } from './prediction.js?v=0e9d64dd2bf9d8d8';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -84,7 +84,7 @@ const audio = new Map();
 function getSound(name) {
   let sound = audio.get(name);
   if (!sound) {
-    sound = new Audio(`./assets/sounds/${name}.mp3?v=8f85cc9a0229a558`);
+    sound = new Audio(`./assets/sounds/${name}.mp3?v=0e9d64dd2bf9d8d8`);
     sound.preload = 'auto';
     sound.hidden = true;
     sound.dataset.sound = name;
@@ -107,6 +107,7 @@ function playSound(name, loop = false) {
 }
 function stopSounds({ keepRun = false } = {}) {
   music.setTrack(null);
+  music.stopCollectionSounds();
   if (!keepRun) guessRun.pause();
   for (const [name, sound] of audio) {
     if (keepRun && name === 'Run') continue;
@@ -114,10 +115,11 @@ function stopSounds({ keepRun = false } = {}) {
   }
 }
 function syncWinReminder() {
+  if (!state.sound || document.hidden) music.stopCollectionSounds();
   guessRun.muted = !state.sound || document.hidden;
   music.setTrack(roundMusic({ sound: state.sound, hidden: document.hidden,
     bonus: collectionPreview ? 0 : state.bonus, pending: state.pending, guessing: guessInProgress || spinInProgress,
-    collecting: !!collectionPreview?.bonus }));
+    collecting: !!collectionPreview }));
 }
 function stopRun() { audio.get('Run')?.pause(); }
 
@@ -186,7 +188,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   }, betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=8f85cc9a0229a558" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=0e9d64dd2bf9d8d8" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });
@@ -414,18 +416,24 @@ $('spin').addEventListener('click', async () => {
       collectionPreview = { bonus: previewAmount, credits: previewCredits };
       center('獎分入帳中', `收分速度 ×${collectionTiming(previewAmount).speed} · Bonus 轉入 Credits`);
       message('收分中…'); render();
+      if (state.sound && !document.hidden) music.playCollectionSound('button');
       try {
         ({ amount } = await withImmediateFeedback({
           confirm: () => change('collect'),
           animate: ({ signal }) => {
             signal.addEventListener('abort', () => collectionController?.abort(), { once: true });
-            if (document.hidden || reducedMotion.matches) return Promise.resolve();
+            if (document.hidden || reducedMotion.matches) {
+              collectionPreview = { bonus: 0, credits: previewCredits + previewAmount };
+              render(); return Promise.resolve();
+            }
             return animateCollection({ amount: previewAmount, credits: previewCredits,
               signal: collectionController.signal,
               onStep: values => {
+                const previous = collectionPreview.bonus;
                 collectionPreview = values;
                 digits($('bonus'), values.bonus, 6, '本次獎分 ');
                 digits($('credits'), values.credits, 7, '目前積分 ');
+                if (values.bonus < previous && state.sound && !document.hidden) music.playCollectionSound('count');
                 if (!values.bonus) syncWinReminder();
               } });
           },
@@ -435,11 +443,11 @@ $('spin').addEventListener('click', async () => {
       } finally {
         collectionPreview = null;
         collectionController = null;
-        const sound = audio.get('uDo');
-        if (sound) { sound.pause(); sound.currentTime = 0; sound.loop = false; }
+        music.stopCollectionSounds();
         render();
       }
       showGuessNumber(0);
+      if (state.sound && !document.hidden) music.playCollectionSound('collect');
       center('好運，收進口袋', `已入帳 ${format(amount)} 分`);
       message(`已收下 ${format(amount)} 分！本局押注已清空，請重新押注。`, 'success');
     } else {
