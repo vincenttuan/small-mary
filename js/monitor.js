@@ -1,11 +1,11 @@
-import { sendBackend } from './backend-transport.js?v=38f902359a0b7c93';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=38f902359a0b7c93';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=38f902359a0b7c93';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=38f902359a0b7c93';
-import { isDeveloper } from './account-state.js?v=38f902359a0b7c93';
-import { googleAvatar } from './leaderboard.js?v=38f902359a0b7c93';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=38f902359a0b7c93';
-import { registerUpdateGuard } from './app-update.js?v=38f902359a0b7c93';
+import { sendBackend } from './backend-transport.js?v=06221f09c137242c';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=06221f09c137242c';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=06221f09c137242c';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=06221f09c137242c';
+import { isDeveloper } from './account-state.js?v=06221f09c137242c';
+import { googleAvatar } from './leaderboard.js?v=06221f09c137242c';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=06221f09c137242c';
+import { registerUpdateGuard } from './app-update.js?v=06221f09c137242c';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 
@@ -182,7 +182,7 @@ async function executeAdmin(command) {
 async function submitAdmin(kind, makeCommand) {
   if(busy)return;busy=true;const form=$(kind+'-form'),fields=[...form.querySelectorAll('button,input,select,textarea')];fields.forEach(e=>e.disabled=true);$(kind+'-status').textContent='正在安全送出，請稍候…';
   try{pendingCommand ||= makeCommand();savePending();await executeAdmin(pendingCommand);pendingCommand=null;savePending();$(kind+'-dialog').close();notice(kind==='grant'?'後台發分已完成，帳目與所有收件者分數同步更新。':'帳號管理狀態已更新。');}
-  catch(error){$(kind+'-status').textContent=error.message;if(error.code&&!['internal','unavailable','resource-exhausted'].includes(error.code)){pendingCommand=null;savePending();}}
+  catch(error){$(kind+'-status').textContent=error.message;if(error.code&&!['internal','unavailable','resource-exhausted','aborted'].includes(error.code)){pendingCommand=null;savePending();}}
   finally{busy=false;fields.forEach(e=>e.disabled=!!pendingCommand&&e.tagName!=='BUTTON');$('cancel-'+kind).disabled=!!pendingCommand;detailVersion='';render();}
 }
 $('moderation-form').onsubmit=event=>{event.preventDefault();submitAdmin('moderation',()=>({action:'moderate',requestId:crypto.randomUUID(),args:{targetUid:moderationTarget.uid,suspended:!moderationTarget.moderation?.suspended,expectedVersion:moderationTarget.moderation?.version||0,reason:$('reason').value.trim()}}));};

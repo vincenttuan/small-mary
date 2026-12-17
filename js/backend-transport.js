@@ -1,7 +1,7 @@
 // A timeout means unknown outcome, never a refund or permission for a new bet.
 // Realtime receipts can finish the UI independently; do not amplify a slow
 // Apps Script queue by automatically posting every request a second time.
-import { createQuotaGuard } from './arcade-quota.js?v=38f902359a0b7c93';
+import { createQuotaGuard } from './arcade-quota.js?v=06221f09c137242c';
 const sharedQuotaGuard=createQuotaGuard();
 export async function sendBackend({ endpoint, command, getToken, isCurrent,
   fetcher = fetch, timeoutMs = 20000, quotaGuard=sharedQuotaGuard }) {

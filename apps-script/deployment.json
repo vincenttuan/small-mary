@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "adminSourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
   "gifts": {
     "sourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
@@ -46,7 +46,7 @@
     "totalPoints": 3800,
     "verified": true
   },
-  "deployedOn": "2026-12-17",
+  "deployedOn": "2026-12-18",
   "scriptId": "1qnvGWPn1qwWCBZAkq3age-VRSWWhBP3k1KZJBPz35t0Dl_bm7OGATa-U",
   "deploymentId": "AKfycbzaDRoyYMY_QJFUdRIEADV1AAKuHKma5bvLy2Nqo2ukWiPennHsXJR92GY-nOgFSO0G",
   "url": "https://script.google.com/macros/s/AKfycbzaDRoyYMY_QJFUdRIEADV1AAKuHKma5bvLy2Nqo2ukWiPennHsXJR92GY-nOgFSO0G/exec",
@@ -78,5 +78,25 @@
       "syntheticOnly": true
     },
     "backendSourceSha256": "fb75fa36ca1a681dba78f85222726b196560a7dca18b04846ed2f5e5a414e6ac"
+  },
+  "concurrency": {
+    "version": "1.7.4",
+    "backendVersion": 12,
+    "sourceCommit": "5f35c0a",
+    "storage": "atomic-rules-v2",
+    "runtimeSchema": 2,
+    "runtimeVerifiedAt": 1797524407660,
+    "syntheticPlayers": 3,
+    "parallelCommitMs": 466,
+    "unitTestsPassed": 294,
+    "additionalRulesAssertions": 77,
+    "existingRulesSuitePassed": true,
+    "googleUrlFetchCalls": 26,
+    "maintenanceStartedAt": 1797524468345,
+    "restoredAtTaipei": "2026-12-18T00:34:44+08:00",
+    "gameEnabled": true,
+    "developerTesting": false,
+    "backendStorageVersion": 2,
+    "sourceSha256LF": "8c70ad5d24a0f8fbcaa20b7460c8557cb6e73d9501eb195f834cf23352e3577c"
   }
 }

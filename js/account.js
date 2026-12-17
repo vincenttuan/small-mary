@@ -1,11 +1,11 @@
-import { createArcadeAuth } from './arcade-auth.js?v=38f902359a0b7c93';
-import { readAccount, isDeveloper } from './account-state.js?v=38f902359a0b7c93';
-import { rankLeaderboard } from './leaderboard.js?v=38f902359a0b7c93';
-import { createAccountStream } from './account-stream.js?v=38f902359a0b7c93';
-import { sendBackend } from './backend-transport.js?v=38f902359a0b7c93';
-import { createCooldownGate } from './cooldown-gate.js?v=38f902359a0b7c93';
-import { createCommandConfirmation } from './command-confirmation.js?v=38f902359a0b7c93';
-import { createPresence } from './presence.js?v=38f902359a0b7c93';
+import { createArcadeAuth } from './arcade-auth.js?v=06221f09c137242c';
+import { readAccount, isDeveloper } from './account-state.js?v=06221f09c137242c';
+import { rankLeaderboard } from './leaderboard.js?v=06221f09c137242c';
+import { createAccountStream } from './account-stream.js?v=06221f09c137242c';
+import { sendBackend } from './backend-transport.js?v=06221f09c137242c';
+import { createCooldownGate } from './cooldown-gate.js?v=06221f09c137242c';
+import { createCommandConfirmation } from './command-confirmation.js?v=06221f09c137242c';
+import { createPresence } from './presence.js?v=06221f09c137242c';
 
 export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
@@ -155,7 +155,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
         }
         return response;
       } catch (error) {
-        if (pendingRequest === request && error.code && !['internal', 'unavailable', 'resource-exhausted'].includes(error.code)) pendingRequest = null;
+        if (pendingRequest === request && error.code && !['internal', 'unavailable', 'resource-exhausted', 'aborted'].includes(error.code)) pendingRequest = null;
         throw error;
       }
     },

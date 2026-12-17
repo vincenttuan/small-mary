@@ -62,7 +62,7 @@ export function planModeration(current, command, user, previous, now) {
   if (a.targetUid === user.uid || current?.monitorMeta?.developer) throw new GameError('failed-precondition', '不能暫停開發者帳號。');
   if (!current?.game) throw new GameError('not-found', '玩家帳號不存在。');
   readAccount(current);
-  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('aborted', '帳號管理狀態已變更，請重新確認。');
+  if ((current.moderation?.version || 0) !== a.expectedVersion) throw new GameError('revision-conflict', '帳號管理狀態已變更，請重新確認。');
   const moderation = { suspended: a.suspended, reason: a.reason.trim(), at: now, actorUid: user.uid,
     version: a.expectedVersion + 1, requestId: command.requestId };
   const record = { ...current, revision: current.revision + 1, moderation };
@@ -131,8 +131,8 @@ export function monitorProjection(record, profile, event = null, user = null) {
 
 // Editor-only bootstrap: never exposed through doPost; preserves every balance.
 function initializeMonitor() {
-  const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
+    beginMaryStorage(true);
     const players = databaseRequest('/players') || {}, profiles = databaseRequest('/leaderboard') || {}, audit = databaseRequest('/auditEvents') || {}, updates = {};
     for (const [uid, record] of Object.entries(players)) {
       if (!record?.game) continue;
@@ -143,6 +143,12 @@ function initializeMonitor() {
       record.monitorMeta = { ...record.monitorMeta, sources: events.filter(e=>e.at >= accountingBaseline.at).reduce(addSourceEvent, newSources(record)), events: events.slice(-20),
         lastActivity: events.at(-1)?.at || record.engine?.lastActionAt || record.createdAt,
         lastRound: events.filter(e => ['playSelection', 'spinSelection', 'spin', 'continuePlay', 'settle', 'guess'].includes(e.action)).at(-1) || null };
+      // Every canonical mutation advances revision, including editor metadata.
+      // A late gameplay PATCH must not overwrite a newer bootstrap snapshot.
+      record.revision++;
+      if(!Number.isSafeInteger(record.revision))throw new GameError('out-of-range','帳戶版本已達上限。');
+      updates['players/' + uid + '/revision'] = record.revision;
+      updates['leaderboard/' + uid + '/revision'] = record.revision;
       updates['monitorPlayers/' + uid] = monitorProjection(record, profiles[uid]);
       for (const [key, event] of Object.entries(audit[uid] || {})) if (['gift-send','gift-receive'].includes(event.action)) updates['monitorTransfers/' + uid + '/' + key] = event;
       updates['players/' + uid + '/monitorMeta'] = record.monitorMeta;
@@ -150,5 +156,5 @@ function initializeMonitor() {
     updates['serviceStatus/monitorEnabled'] = true;
     databaseRequest('/', 'patch', updates);
     console.log('Monitoring initialized; balances unchanged; players: ' + Object.keys(players).length);
-  } finally { lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; }
 }

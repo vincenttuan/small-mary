@@ -38,7 +38,7 @@ export function planGift(sender, receiver, command, user, recipientProfile, ledg
   if (!sender || sender.engine?.version !== 2 || !receiver || receiver.engine?.version !== 2) giftFail('failed-precondition', '雙方須先登入遊戲建立安全存檔。');
   if (sender.engine.receipts?.[command.requestId]) giftFail('already-exists', '操作編號已使用，請重新操作。');
   const from = readAccount(sender), to = readAccount(receiver);
-  if (sender.revision !== command.revision) giftFail('aborted', '積分已變更，請核對最新積分再確認贈送。');
+  if (sender.revision !== command.revision) giftFail('revision-conflict', '已核對最新積分，原贈送版本已過期；請重新確認。');
   if (now - sender.engine.lastActionAt < 100) giftFail('resource-exhausted', '操作太快，請稍後重試。');
   if (now < sender.engine.lockedUntil || from.pending || from.bonus || from.reservedBet || from.bets.some(Boolean)) giftFail('failed-precondition', '請先完成本局、收分或清除押注，再贈送。');
   if (amount > from.credits) giftFail('failed-precondition', '可用分數不足，請調整贈送分數。');

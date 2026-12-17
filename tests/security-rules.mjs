@@ -25,7 +25,7 @@ try {
 } finally { await legacy.cleanup(); }
 
 const env = await initializeTestEnvironment({ projectId: 'demo-small-mary', database: { host: '127.0.0.1', port: 9127,
-  rules: await readFile(new URL('../firebase/database.rules.json', import.meta.url), 'utf8') } });
+  rules: await readFile(new URL(process.env.MARY_RULES_FILE || '../firebase/database.rules.json', import.meta.url), 'utf8') } });
 try {
   await env.clearDatabase();
   const record = openAccount(null);

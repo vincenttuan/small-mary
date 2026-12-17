@@ -1,8 +1,8 @@
-import { connectAccount } from './account.js?v=38f902359a0b7c93';
-import { createAnnouncement } from './announcement.js?v=38f902359a0b7c93';
-import { setupLeaderboard } from './leaderboard-ui.js?v=38f902359a0b7c93';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=38f902359a0b7c93';
-import { createLoginPrompt } from './login-prompt.js?v=38f902359a0b7c93';
+import { connectAccount } from './account.js?v=06221f09c137242c';
+import { createAnnouncement } from './announcement.js?v=06221f09c137242c';
+import { setupLeaderboard } from './leaderboard-ui.js?v=06221f09c137242c';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=06221f09c137242c';
+import { createLoginPrompt } from './login-prompt.js?v=06221f09c137242c';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {

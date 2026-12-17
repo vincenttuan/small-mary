@@ -96,13 +96,13 @@ Run.mp3 已放大 12 dB，192 kbps MP3；播放音量 100%。跑燈跟隨音軌 
 
 後台發分每人 50～1,000 分、50 的倍數，可選一人、多選、全部在線或全部玩家。確認視窗固定當下名單並顯示總額；每批最多 500 位，已暫停帳號不列入。後端重新檢查名單，任何一位不合格就整批拒絕；通過後餘額、排名、監控摘要、玩家稽核及永久管理收據在同一 PATCH 入帳。未確認回應沿用同一 requestId，並在同分頁重新整理後保留待確認指令。後台發分不從開發者餘額扣款，來源獨立記帳。遊戲進行中收到分數不改變本局結果、Bonus 或 Run 冷卻時間。
 
-暫停／恢復需原因與管理版本，使用與遊戲相同的鎖；停止新的押注、比大小、收分、每日領取、送出／收到贈分及後台發分，保留既有帳目與本局。不能暫停開發者。一般維護期間仍可管理帳號。
+暫停／恢復需原因與管理版本，使用與遊戲一致的版本衝突保護；停止新的押注、比大小、收分、每日領取、送出／收到贈分及後台發分，保留既有帳目與本局。不能暫停開發者。一般維護期間仍可管理帳號。
 
 風險提示涵蓋短期大量被拒絕的請求、每分鐘 60 次操作／5 次送分、交易與存檔不一致或未對帳差額。提示附原因，僅供人工查證，不會自動停權；高分、猜中、正常重試及合法開發者補分不是作弊證明。拒絕統計採快取彙整，可能因快取淘汰而低估，不能當作完整安全事件日誌。
 
 監控摘要隨既有交易原子更新，讀取使用 Firebase 即時訂閱，不每秒呼叫 Apps Script。UI 押注預覽每 1.6 秒最多更新一次且不阻塞點按；另標示未送出，不參與計分。每帳號最多 8 個連線回報槽，分頁採原子預約並使用 onDisconnect 清理。連線回報是非可信遙測，斷線判定有網路偵測延遲，不能證明有人正在操作。Spark 同時資料庫連線上限為 100（含分頁與後台）；維持免費方案，不啟用付費 Cloud Functions。
 
-部署時更新資料庫規則、儲存及部署 `Code.gs`，執行 `verifyBackendRuntime`，再執行編輯器專用 `initializeMonitor`。初始化會核對既有稽核並建立摘要／轉分索引，只更新監控資料，不發分、不重跑開放補發、不更改餘額或版本。新交易持續維護來源統計。`node scripts/monitor-preview.mjs` 在 localhost:4177 使用合成帳號預覽 UI，沒有正式登入或發分能力。
+部署時更新資料庫規則、儲存及部署 `Code.gs`，執行 `verifyBackendRuntime`，再執行編輯器專用 `initializeMonitor`。初始化會核對既有稽核並建立摘要／轉分索引，只更新監控資料，不發分、不重跑開放補發、不更改餘額；v1.7.3 起初始化也會更新帳戶版本。新交易持續維護來源統計。`node scripts/monitor-preview.mjs` 在 localhost:4177 使用合成帳號預覽 UI，沒有正式登入或發分能力。
 
 前端發布：修改後先執行 `npm run release`，再執行 `npm test` 與 `npm run check`。release 依 HTML、所有 JS／CSS、圖片與音效內容產生統一的 build 識別碼，同步更新 HTML 版本、各層模組引用、樣式／素材 URL 與 `version.json`。`check` 會拒絕尚未重建的版本資訊，避免忘記更新某個檔案的快取參數。不要手動修改 build。
 
@@ -160,8 +160,37 @@ assets/images、assets/sounds 來自使用者提供的「小瑪莉BAR台.rar」�
 
 此版本只發布前端穩定性修正，正式 Apps Script、權限、計分規則與遊戲開關不變，沒有發布跨遊戲轉帳、增加權限或建立續辦觸發器。
 
-## v1.7.3：前端配額節流
 
-本次僅發布前端：三款遊戲在同一瀏覽器收到明確的 Google 每日 URL Fetch 耗盡訊號時，共用最多 5 分鐘的暫緩；到期不會自動重送，玩家手動重試仍沿用原操作編號。已確認的伺服器收據可直接完成操作，成功回覆附帶配額提醒也不會誤判失敗。一般網路錯誤、短時間限流或單專案預算不觸發跨遊戲暫緩。
+## 多人並行計分（v1.7.4）
 
-正式後端仍為既有 Apps Script v11，資料庫規則未變更。本版本先相容處理新版配額訊號；後端減少呼叫與移除全域排隊的候選程式仍待獨立雲端驗收，不包含在此發布。5 分鐘只是暫緩重試，不代表 Google 額度恢復時間。三款共用執行帳號的 Google 每日額度。
+普通遊戲不再持有全域 ScriptLock 等待網路。既有 owner OAuth 的單次寫入以官方 `auth_variable_override` 降權為伺服器專用身分；資料庫規則強制帳戶 revision 加一，並檢查分數、monitor、audit 同一份新資料。一次原子 PATCH 提交計分、回執、監控、稽核及必要的排行榜更新，不會部分成功。不同 UID 可並行；同 UID 的重複、舊分頁、晚到請求無法覆寫新版。一般 Google 帳號（包括開發者）沒有 server_write claim，仍不能由前端寫分數。伺服器驗證登入、抽選、賠率、冷卻及限額維持原邏輯；不將 OAuth token 回傳前端、不新增 scope 或使用者 custom claim。
+
+一般動作在15秒服務狀態快取命中時約3次 UrlFetch：Google驗證1、本人帳戶即時讀1、原子提交1；冷快取或到期時4次。已成功原請求的重試，暖快取2次、冷快取3次且不寫入。普通非抽選動作包含7次Properties讀寫呼叫，真正抽選另讀DRAW_SECRET一次共8次；回執重試不讀亂數秘密。fetchAll每個URL都計數。錯誤監控、搜尋等路徑可能不同。這避免先前候選的帳戶CAS加投影約10次成本，並在暖快取較原正式4次少一次。減少的是不同玩家之間的串行網路等待，並非增加 Google 配額；沒有真人10～50人正式壓測，不能承諾固定加速倍數。
+
+舊贈送、管理員發分／停權、編輯器補發仍從同一根快照規劃，以讀取時 ETag conditional PUT 整批原子提交。它們可能因其他玩家或在線訊號更新而衝突，須以原 requestId 重試，不可另造操作編號。所有會改 canonical 玩家紀錄的路徑都遞增 revision，包含監控初始化；初始化只改監控與版本、不改餘額。根 CAS 與普通 revision guarded PATCH 互相防止晚到覆寫。根批次仍讀全庫，僅用在低頻管理／舊贈送，後續可另行拆分；普通遊戲只讀本人帳戶。
+
+逾時或 aborted 不清除前端 pending，不退款、不推測成功，保留原 requestId、revision 和操作內容。只有匹配的後端收據或確定回覆才能結案。若重試後伺服器已讀到更高版本且查無原回執，回覆 revision-conflict 讓使用者核對最新餘額再操作；不自動重下新單，避免永遠重試已過期版本。遊戲回執32筆、近期監控20筆的既有限制不變，不能宣稱無限歷史可回補。
+
+全域鎖只短暫保護 Properties 額度計數，不包含 HTTP。每筆已驗證操作預留最多32次網路呼叫，結束後歸還未使用部分；執行意外終止保守保留預留額。18000次／台北日是**小瑪莉這個 Script 自己的內部預算**，仍有原3500操作成本上限；它不涵蓋其他兩款 Script、無效登入、編輯器診斷及 owner 的其他工具，不等同 Google 的帳號總配額，也不表示每天午夜 Google 額度恢復。部署時須與其他共用 owner 的專案協調分配，不能三款各以18000當作可用額度。只有真正UrlFetchApp.fetch/fetchAll拋出的明確單日錯誤才會建立暫緩紀錄；格式錯誤JSON不能偽造全站耗盡訊號，短時間限流、429或本專案預算不跨站傳播。已知耗盡時正快取拒絕為0 UrlFetch／0 Properties，快取淘汰則讀1次Properties確認；回覆剩餘retryAfterMs而非每點一次延長5分鐘。到期後以不含網路的短鎖領取最多6分鐘探測租期，避免多人同時恢復探測；晚到成功不得清掉較新的耗盡紀錄。不快取healthy/null，避免舊負快取蓋掉新耗盡訊號。Google是否恢復仍須真實成功呼叫判斷，不保證午夜或5分鐘後恢復。
+
+候選 Rules 在 `firebase/database.concurrent.rules.json`，由 `scripts/build-concurrent-rules.mjs` 產生；日常 `firebase.json` 與明確的 `firebase.concurrent.json` 都指向已驗收的並行規則；原 `database.rules.json` 保留為產生規則的基底，不再直接部署。`backendChecks/concurrency-v2/{run}` 採相同 guard 且限定 server-only diagnostic_run claim；未登入、一般玩家和開發者前端皆不可讀寫。測試只使用合成帳戶，不更動真人分數。
+
+serviceStatus快取只作前置提示；原子提交規則直接讀當下維護、每日領取開關與canonical停權狀態。gift/admin根快照不快取；編輯器修改服務狀態成功後會清除本Script的服務快取。身份、積分與成功回執不快取。搜尋連點限流移到資料庫讀取前，重複搜尋只花1次Google驗證。明顯過期／別專案／畸形JWT只作提前拒絕，0 UrlFetch；格式正確也必須每次由Google驗證，無自製簽章或成功身份快取。
+
+共用前端 `js/arcade-quota.js` 原樣複製大廳模組；同origin三款共享最多5分鐘的有界暫緩，不存token/UID/指令、不自動POST、不清pending。`error.reason=google-urlfetch-daily` 且scope=owner才會傳播。已知本人或管理員回執優先完成；ok:true附quota仍視為成功。
+
+本機驗證：整份 Apps Script VM 包含不同玩家並行、同帳戶同ID競爭、延遲請求、root batch 雙向衝突、原子顯示資料、回覆遺失及保留 requestId。Firebase emulator 另外實測真 Rules、REST auth_variable_override、實際後端 request builder、20帳戶並行、原子拒絕、完整遊戲／比大小／收分，以及所有既有前端防灌分規則。模擬器接受任意 OAuth bearer 為管理者，因此**正式 OAuth 可用性與隔離寫入已驗收；真人端到端延遲仍需另行量測**，不能以模擬器代替。
+
+安全部署順序：
+1. 先保存相同Code.gs草稿，由統一協調者只執行一次 `checkUrlFetchAvailability`：1次GET、無資料庫或Properties寫入、不產生驗收通過標記。若仍quota錯誤立即停止，不循環重試。成功後再協調預算，以既有授權部署候選Rules；不切正式endpoint。
+2. 執行 `verifyConcurrentBackendRuntime`，只讀寫獨立 `backendChecks/concurrency-v2/{UUID}`，須取得含daily-commit-gate的schema2通過紀錄。最低版採3個合成帳戶、並行與衝突／停權／daily開關保護，共20次UrlFetch（含失敗嘗試及通過標記），並非真人端到端延遲。
+3. `beginConcurrencyMaintenance` 保存原 gameEnabled／developerTesting／message，關閉新遊戲至少8分鐘；查核前版執行已結束及無未知寫入未確認，再切換同一 Apps Script deployment。僅時間經過不能取代執行紀錄查核。
+4. `finishConcurrencyMaintenance` 核對等待時間與正式 GET 的 `storage:atomic-rules-v2`，恢復原旗標。再次確認公開端點及權限後才發布後端原始碼與相容前端 main／Pages。維護中若有失敗，保留原旗標備份供安全恢復。
+
+2026-12-17 22:18（台北）首次隔離驗收曾遭Google單日UrlFetch額度拒絕，因此停止雲端測試。後續單次availability成功後，以20次UrlFetch完成schema2隔離驗收：3個合成帳戶、並行提交466ms，以及重複入帳、舊版本覆寫、停權／每日開關提交時保護皆通過。此數值不代表真人交易耗時，亦不能推算額度完整重設時間。維護保存原旗標並安排至少8分鐘排空。本版本不包含跨遊戲轉帳、續辦觸發器或新增OAuth scope；原專案未提交轉帳稿完整保留。
+
+最低部署驗收成本為單次availability 1＋隔離runtime 20＋begin維護2＋finish恢復3＝26次Apps Script UrlFetch，另留異常查核餘裕。Rules/Pages的部署不透過Apps Script UrlFetch。實際正式切版與恢復結果另記於 apps-script/deployment.json。
+
+官方參考：[Google Apps Script 配額](https://developers.google.com/apps-script/guides/services/quotas?hl=zh-tw)、[Firebase 管理端限權](https://firebase.google.com/docs/database/admin/start)、[官方 Go SDK 的 REST override](https://github.com/firebase/firebase-admin-go/blob/main/db/db.go)、[Firebase REST 原子更新與條件寫入](https://firebase.google.com/docs/database/rest/save-data)。
+
+正式完成紀錄：同一 Apps Script 入口已更新至版本12；隔離schema2驗收通過，維護後確認執行中／暫停／延誤均0筆，已恢復原 `gameEnabled:true`、`developerTesting:false`，`backendStorageVersion:2`。本輪共26次Google UrlFetch，無真人下注或轉分。前端v1.7.4與預設規則配置一併更新。

@@ -23,7 +23,7 @@ test('invalid amounts, self, injected identifiers and extra arguments fail close
   for (const amount of [0,-50,1,49,51,50.5,'50',NaN,Infinity,Number.MAX_SAFE_INTEGER+1,550]) assert.throws(() => gift(open(),open(),command({amount})));
   for (const recipientUid of ['sender','../victim','victim/credits','',null]) assert.throws(() => gift(open(),open(),command({recipientUid})));
   assert.throws(() => gift(open(),open(),command({credits:9999})));
-  assert.throws(() => gift(open(),open(),command({},1)), e=>e.code==='aborted');
+  assert.throws(() => gift(open(),open(),command({},1)), e=>e.code==='revision-conflict');
   assert.throws(() => gift(open(),null));
   assert.throws(() => gift(open(),{...open(),engine:{version:1}}));
 });
@@ -34,7 +34,7 @@ test('developer can gift with the same limits, atomic debit and permanent replay
   assert.equal(gift(g.sender,null,c,developer,g.ledger).duplicate,true);
   assert.throws(()=>gift(open(),open(),command({amount:550}),developer),/不足/);
   assert.throws(()=>gift(open(),open(),command({amount:51}),developer),e=>e.code==='invalid-argument');
-  assert.throws(()=>gift(open(),open(),command({},1),developer),e=>e.code==='aborted');
+  assert.throws(()=>gift(open(),open(),command({},1),developer),e=>e.code==='revision-conflict');
 });
 test('sender must be idle and cannot send pending, reserved, locked or bonus points', () => {
   for (const action of ['bet','playSelection','spinSelection']) {
@@ -66,7 +66,7 @@ test('permanent ledger prevents retries after receipt eviction and rejects chang
   assert.equal(gift(later,null,command(),user,g.ledger).duplicate,true);
   assert.equal(later.game.credits,350);
   for (const args of [{amount:200},{recipientUid:'another'}]) assert.throws(()=>gift(later,null,command(args),user,g.ledger),e=>e.code==='already-exists');
-  assert.throws(()=>gift(g.sender,open(),{...command(),requestId:'another_request_01'}),e=>e.code==='aborted');
+  assert.throws(()=>gift(g.sender,open(),{...command(),requestId:'another_request_01'}),e=>e.code==='revision-conflict');
 });
 test('multiple incoming gifts remain confirmed and histories stay bounded', () => {
   let receiver=open();

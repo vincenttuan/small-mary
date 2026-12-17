@@ -181,6 +181,33 @@ test('developer-only maintenance needs explicit service state, not an incomplete
 });
 
 
+test('CAS conflict retry keeps original request ID and expected revision', async () => {
+  const f=await fixture();f.advance(300);
+  const args={bets:[1,0,0,0,0,0,0,0]};
+  const first=f.service.change('playSelection',args);
+  const rejected=assert.rejects(first,{code:'aborted'});await flush();
+  f.calls[0].http.resolve({ok:true,json:async()=>({ok:false,error:{code:'aborted',message:'conflict'}})});
+  await rejected;
+  const retried=f.service.change('playSelection',args);await flush();
+  assert.deepEqual(f.calls[1].command,f.calls[0].command);
+  f.commit(1);assert.equal((await retried).state.credits,495);
+  f.calls[1].http.reject(new Error('late response lost'));await flush();await f.logout();
+});
+
+test('confirmed obsolete revision permits a deliberate new command without endless old retries',async()=>{
+  const f=await fixture();f.advance(300);
+  const args={bets:[1,0,0,0,0,0,0,0]};
+  const first=f.service.change('playSelection',args);
+  const rejected=assert.rejects(first,{code:'revision-conflict'});await flush();
+  f.emit('players/synthetic-player',{...f.record(),revision:1});
+  f.calls[0].http.resolve({ok:true,json:async()=>({ok:false,error:{code:'revision-conflict',message:'confirmed stale'}})});
+  await rejected;
+  const next=f.service.change('playSelection',args);const failed=assert.rejects(next);await flush();
+  assert.notEqual(f.calls[1].command.requestId,f.calls[0].command.requestId);
+  assert.equal(f.calls[1].command.revision,1);
+  f.calls[1].http.reject(new Error('test ended'));await failed;await f.logout();
+});
+
 test('quota backoff retains the pending ID and already-known receipt resolves without a new POST',async()=>{
   const f=await fixture();f.advance(300);const args={bets:[1,0,0,0,0,0,0,0]};
   const first=f.service.change('playSelection',args);const failed=assert.rejects(first,{reason:'google-urlfetch-daily'});await flush();

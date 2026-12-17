@@ -9,9 +9,8 @@ function previewReopeningGrant() {
   console.log(JSON.stringify({ preview: true, duplicate: plan.duplicate, ...plan.summary }));
 }
 function grantReopening200() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
   try {
+    beginMaryStorage(true);
     if (databaseRequest('/serviceStatus')?.gameEnabled !== false) throw new Error('補發前必須維持遊戲暫停。');
     const data = reopeningSnapshot();
     const plan = planReopeningReward(data.players, data.rankings, data.campaign, Date.now());
@@ -20,12 +19,11 @@ function grantReopening200() {
     const saved = reopeningSnapshot();
     const verified = verifyReopeningReward(saved.players, saved.rankings, saved.campaign);
     console.log(JSON.stringify({ ...verified, duplicate: plan.duplicate }));
-  } finally { lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; }
 }
 function reopenAfterRewardVerification() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
   try {
+    beginMaryStorage(true);
     const data = reopeningSnapshot();
     const verified = verifyReopeningReward(data.players, data.rankings, data.campaign);
     const runtime = databaseRequest('/backendChecks/latestRuntime');
@@ -37,31 +35,29 @@ function reopenAfterRewardVerification() {
       reopenedAt: openedAt, rewardCampaignId: REOPENING_ID, message: '遊戲已開放。開放前既有帳號已補發 200 點，登入即可查看入帳通知。' });
     if (databaseRequest('/serviceStatus')?.gameEnabled !== true) throw new Error('開放狀態尚未確認。');
     console.log(JSON.stringify({ opened: true, openedAt, ...verified }));
-  } finally { lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; }
 }
 
 function enableDailyCheckIn() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
   try {
+    beginMaryStorage(true);
     const runtime = databaseRequest('/backendChecks/latestRuntime');
     if (runtime?.passed !== true || runtime.syntheticOnly !== true || !runtime.checks?.includes('daily check-in') || Date.now() - runtime.at > 86400000) throw new Error('請先完成每日打卡隔離驗收。');
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true) throw new Error('遊戲仍在維護中。');
     databaseRequest('/serviceStatus', 'put', { ...status, dailyCheckInEnabled: true });
     console.log(JSON.stringify({ dailyCheckInEnabled: databaseRequest('/serviceStatus')?.dailyCheckInEnabled === true, amount: DAILY_POINTS, timezone: 'Asia/Taipei' }));
-  } finally { lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; }
 }
 
 function enableGifts() {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) throw new Error('後端忙碌，請稍後重試。');
   try {
+    beginMaryStorage(true);
     const runtime = databaseRequest('/backendChecks/latestRuntime');
     if (runtime?.passed !== true || runtime.syntheticOnly !== true || !runtime.checks?.includes('gifts') || Date.now() - runtime.at > 86400000) throw new Error('請先完成贈送隔離驗收。');
     const status = databaseRequest('/serviceStatus');
     if (status?.gameEnabled !== true) throw new Error('遊戲仍在維護中。');
     databaseRequest('/serviceStatus', 'put', { ...status, giftsEnabled: true });
     console.log(JSON.stringify({ giftsEnabled: databaseRequest('/serviceStatus')?.giftsEnabled === true, unit: 50 }));
-  } finally { lock.releaseLock(); }
+  } finally { maryBatchSnapshot=null; }
 }

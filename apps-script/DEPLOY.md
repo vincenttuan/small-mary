@@ -47,3 +47,13 @@ Bonus 變動但 Credits 與公開資料不變時，不再寫入排行榜；排�
 舊版未結算 pending 局會保留並要求人工確認，不能拿舊版自選結果直接結算。既有餘額與已產生 bonus 保留為未經證實的升級基準，不會自動刪除或視為作弊。
 
 官方參考：[Apps Script 配額](https://developers.google.com/apps-script/guides/services/quotas)、[網頁應用程式](https://developers.google.com/apps-script/guides/web)、[Firebase REST 驗證](https://firebase.google.com/docs/database/rest/auth)。
+
+## v1.7.4 並行計分與配額節流
+
+本節取代舊版一般操作的全域鎖部署說明。正式 `firebase.json` 已指向 `firebase/database.concurrent.rules.json`；此檔由 `scripts/build-concurrent-rules.mjs` 產生，基底 `database.rules.json` 只供生成及回復參考，不可直接部署到並行後端。普通計分以受限伺服器身分與 revision 規則原子提交，低頻跨帳戶批次採根快照 ETag conditional PUT。
+
+升級先部署規則並執行 `verifyConcurrentBackendRuntime`（schema 2、20 次 UrlFetch、合成資料限定）。通過後 `beginConcurrencyMaintenance` 保存原設定並暫停新操作，至少等待 8 分鐘，另外檢查 Apps Script 執行中／暫停／延誤紀錄為空，再更新原 deployment；`finishConcurrencyMaintenance` 核對原網址正式儲存標記後恢復原設定。不要重新執行活動補分、初始化或真人下注來測試。
+
+回復舊版必須重新進入維護並排空新版執行，再協調切換部署與對應規則；不可單獨回復規則，也不可直接以舊程式覆寫新版帳戶。保留 CAS_MAINTENANCE 備份直到恢復成功。
+
+額度已知耗盡時停止反覆驗收；`checkUrlFetchAvailability` 是編輯器限定的一次唯讀 GET（不自動重試）。一般操作暖快取 3 次、冷快取 4 次 UrlFetch；快取不包含身份／分數，實際提交仍查即時維護、停權與每日領取開關。各 Script 的內部預算不等同三款共用擁有者的 Google 總配額，暫緩 5 分鐘不表示配額重設。
