@@ -86,7 +86,7 @@ function fixture(email = 'tester@example.com', shared = {}) {
       return requests.map(({url, ...options}) => this.fetch(url, options));
     } },
   });
-  if(shared.usage)context.ArcadeUsage={recordUsage:input=>{assert.equal(held,false,'usage report must not hold game lock');return shared.usage(input);}};
+  if(shared.usage||shared.summary)context.ArcadeUsage={recordUsage:input=>{assert.equal(held,false,'usage report must not hold game lock');return shared.usage?.(input);},getQuotaSummary:()=>shared.summary?.()};
   vm.runInContext(source, context);
   return { store, properties, cached, token, context, io, afterPropertyRead(fn){afterPropertyRead=fn;}, beforeWrite(fn) { beforeWrite=fn; }, deferWrite(path) { deferredPath=path; }, flushDeferred() { return deferredWrites.shift()(); }, failRead(path) { failedRead = path; },
     advance(ms) { now += ms; }, loseReply() { failAfterWrite = true; },
@@ -504,6 +504,55 @@ test('an obsolete positive cache after recovery is removed once, avoiding repeat
 });
 
 const usageReply=(count=1000)=>({schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count,isLowerBound:count===1000,warning:count===1000,asOf:100000,nextExpiryAt:86500000,warningClearsAt:count===1000?86500000:null});
+const quotaSummary=()=>({schemaVersion:1,status:'ok',asOf:100000,quotaLimit:20000,actualRemaining:null,
+  referenceRemaining:null,windowMs:86400000,bucketMs:60000,completeWindow:false,recordedTotal:1600,lastQuotaErrorAt:null,
+  games:['small-mary','golden-poker-5pk','golden-poker-7pk'].map((gameId,i)=>({gameId,status:'ok',recorded:[1200,300,100][i],trackingSince:1000,lastRecordedAt:99000,lastQuotaErrorAt:null}))});
+
+test('quotaStatus requires verified developer, uses one auth fetch and zero database IO; summary follows attempt report',()=>{
+  const order=[],f=fixture('vincenttuan@gmail.com',{subject:'developer-google',usage:input=>{order.push('report');assert.equal(input.events[0].count,1);return usageReply(1);},summary:()=>{order.push('summary');return {...quotaSummary(),privateKey:'not-exposed'};}});
+  const before=JSON.stringify(f.store),reply=f.post({action:'quotaStatus'});
+  assert.equal(reply.ok,true);assert.equal(reply.data.recordedTotal,1600);assert.equal(reply.data.actualRemaining,null);
+  assert.equal(reply.data.privateKey,undefined);assert.deepEqual(order,['report','summary']);assert.equal(f.io.fetches,1);
+  assert.equal(f.io.reads.length,0);assert.equal(f.io.patches.length,0);assert.equal(JSON.stringify(f.store),before);
+  assert.equal(f.properties.has('DAILY_NETWORK_USAGE'),false);
+  const result=f.post({action:'quotaStatus',args:{}});assert.equal(result.error.code,'invalid-argument');assert.equal(f.io.patches.length,0);assert.equal(order.filter(x=>x==='summary').length,1);
+});
+test('quotaStatus refuses players and forged identities without totals or rejection writes',()=>{
+  let summaries=0;const f=fixture(undefined,{summary:()=>{summaries++;return quotaSummary();}});
+  assert.equal(f.post({action:'quotaStatus'}).error.code,'permission-denied');assert.equal(f.io.fetches,1);assert.equal(summaries,0);assert.equal(f.io.patches.length,0);
+  assert.equal(f.post({action:'quotaStatus'},'bad-token').error.code,'unauthenticated');assert.equal(f.io.fetches,1);
+  const claims=JSON.parse(Buffer.from(f.token.split('.')[1],'base64url'));claims.email='vincenttuan@gmail.com';
+  const forged='header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.forged';
+  assert.equal(f.post({action:'quotaStatus'},forged).error.code,'unauthenticated');assert.equal(f.io.fetches,2);assert.equal(summaries,0);
+});
+test('quotaStatus handles outage and summary failure without pretending zero or changing balances',()=>{
+  let summaries=0;const f=fixture('vincenttuan@gmail.com',{summary:()=>{summaries++;throw Error('storage');}});
+  const reply=f.post({action:'quotaStatus'});assert.equal(reply.ok,true);assert.deepEqual(reply.data,{schemaVersion:1,status:'unavailable',actualRemaining:null});
+  f.properties.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({until:400000}));
+  assert.equal(f.post({action:'quotaStatus'}).error.reason,'google-urlfetch-daily');assert.equal(summaries,1);assert.equal(f.io.fetches,1);assert.equal(f.io.patches.length,0);
+});
+test('only actual daily dispatch failure flags aggregate exhaustion; cooldown and malformed tokens do not report',()=>{
+  for(const [message,expected] of [['Service invoked too many times: urlfetch.',true],['Service invoked too many times in a short time: urlfetch.',false],['network timeout',false]]){
+    const reports=[],f=fixture(undefined,{usage:input=>reports.push(input)});
+    f.context.UrlFetchApp.fetch=()=>{throw Error(message);};
+    f.post(command('open'));assert.equal(reports.length,1);assert.equal(reports[0].googleSubject,null);assert.equal(reports[0].quotaExhausted,expected);assert.equal(reports[0].events[0].count,1);
+    if(expected){f.post(command('open'));assert.equal(reports.length,1);}
+  }
+});
+test('quota summary allowlist keeps incomplete, corrupt, and inflated remaining estimates unknown',()=>{
+  for(const change of [s=>({...s,referenceRemaining:18400}),s=>({...s,completeWindow:true,referenceRemaining:18400}),s=>({...s,recordedTotal:0}),s=>({...s,games:[]})]){
+    const f=fixture('vincenttuan@gmail.com',{summary:()=>change(quotaSummary())});
+    assert.equal(f.post({action:'quotaStatus'}).data.status,'unavailable');assert.equal(f.io.fetches,1);
+  }
+  const f=fixture('vincenttuan@gmail.com',{summary:()=>{const s=quotaSummary();s.games[1]={gameId:'golden-poker-5pk',status:'not-recorded',recorded:null,trackingSince:null,lastRecordedAt:null,lastQuotaErrorAt:null};return {...s,status:'partial',recordedTotal:1300};}});
+  const r=f.post({action:'quotaStatus'}).data;assert.equal(r.status,'partial');assert.equal(r.referenceRemaining,null);assert.equal(r.recordedTotal,1300);
+});
+test('quota summary allows dated full-span reference but never invents remaining for no records',()=>{
+  const f=fixture('vincenttuan@gmail.com',{summary:()=>({...quotaSummary(),asOf:100000000,completeWindow:true,referenceRemaining:18400})});
+  const full=f.post({action:'quotaStatus'}).data;assert.equal(full.referenceRemaining,18400);assert.equal(full.actualRemaining,null);
+  f.context.ArcadeUsage.getQuotaSummary=()=>({...quotaSummary(),status:'partial',recordedTotal:null,games:quotaSummary().games.map(g=>({gameId:g.gameId,status:'not-recorded',recorded:null,trackingSince:null,lastRecordedAt:null,lastQuotaErrorAt:null}))});
+  const empty=f.post({action:'quotaStatus'}).data;assert.equal(empty.recordedTotal,null);assert.equal(empty.referenceRemaining,null);assert.equal(empty.completeWindow,false);
+});
 test('verified Google subject reports exact dispatched attempts once, including auth, without extra fetches',()=>{
   const reports=[];const f=fixture(undefined,{subject:'google-synthetic',usage:input=>{reports.push(JSON.parse(JSON.stringify(input)));return {...usageReply(),googleSubject:'must-not-leak',token:'must-not-leak'};}});
   const result=f.post(command('open'));assert.equal(result.ok,true);assert.equal(result.usage.warning,true);assert.equal(f.io.fetches,4);assert.equal(reports.length,1);
@@ -518,9 +567,9 @@ test('library unavailable, throws, or returns malformed data cannot replace comm
   }
 });
 test('missing Google rawId still permits gameplay but never reports another identity',()=>{
-  let reports=0;const f=fixture(undefined,{usage:()=>reports++});const result=f.post(command('open'));
-  assert.equal(result.ok,true);assert.equal(result.usage.status,'unavailable');assert.equal(reports,0);
-  assert.equal(f.post(command('open'),'invalid').usage,undefined);assert.equal(reports,0);
+  const reports=[];const f=fixture(undefined,{usage:input=>reports.push(input)});const result=f.post(command('open'));
+  assert.equal(result.ok,true);assert.equal(result.usage.status,'unavailable');assert.equal(reports.length,1);assert.equal(reports[0].googleSubject,null);
+  assert.equal(f.post(command('open'),'invalid').usage,undefined);assert.equal(reports.length,1);
 });
 test('failed authenticated fetch and original-ID retry each report their actual attempts',()=>{
   const reports=[],f=fixture(undefined,{subject:'google-synthetic',usage:input=>{reports.push(JSON.parse(JSON.stringify(input)));return usageReply(5);}});
@@ -533,11 +582,11 @@ test('error-path monitoring fetch is counted, invalid auth and cooldown remain u
   const reply=f.post({action:'unknown',args:{},requestId:'invalid-request'});assert.equal(reply.ok,false);assert.equal(reports[0].events[0].count,f.io.fetches);assert.equal(f.io.fetches,2);
   const calls=f.io.fetches,claims=JSON.parse(Buffer.from(f.token.split('.')[1],'base64url'));
   const forged='header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.forged';
-  f.post(command('open'),forged);assert.equal(f.io.fetches,calls+1);assert.equal(reports.length,1);
-  f.properties.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({until:400000}));f.post(command('open'));assert.equal(reports.length,1);assert.equal(f.io.fetches,calls+1);
+  f.post(command('open'),forged);assert.equal(f.io.fetches,calls+1);assert.equal(reports.length,2);assert.equal(reports[1].googleSubject,null);assert.equal(reports[1].events[0].count,1);
+  f.properties.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({until:400000}));f.post(command('open'));assert.equal(reports.length,2);assert.equal(f.io.fetches,calls+1);
   const beforeGet=f.io.fetches;
   assert.equal(JSON.parse(f.context.doGet().body).usageVersion,1);
-  assert.equal(f.io.fetches,beforeGet);assert.equal(reports.length,1);
+  assert.equal(f.io.fetches,beforeGet);assert.equal(reports.length,2);
 });
 test('wrapper records failed fetchAll dispatch length and timestamp without counting a reserved budget',()=>{
   const f=fixture();f.context.beginMaryUsage();f.context.trustedMaryUsage({googleSubject:'synthetic'});const reports=[];

@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>用量監控合成預覽</title><link rel="stylesheet" href="../css/monitor.css"></head><body>
+<header><h1>用量監控合成預覽</h1></header><p class="notice">僅合成介面，不登入、不連Firebase、不呼叫後端。</p>
+<section id="quota-panel" class="panel quota-panel"><div class="panelhead"><div><h2>三款共用免費用量</h2><p>僅開發者可查 · 手動更新</p></div><button id="quota-refresh">手動更新</button></div><div class="quota-content"><p data-quota-message role="status"></p><div data-quota-body></div><p class="footnote">Google 未提供實際剩餘額度與重設時間查詢。不含其他腳本與未回報用量；估算不代表可用額度。</p></div></section>
+<div class="notice"><label>合成情境<select id="scenario"><option value="partial">剛開始記錄</option><option value="complete">累積時間已滿24小時</option><option value="failed">查詢失敗</option></select></label><button id="signout">模擬登出</button></div>
+<script type="module">
+import {mountQuotaMonitor} from '../js/quota-monitor.js';
+let user={uid:'synthetic'};const panel=mountQuotaMonitor({container:document.getElementById('quota-panel'),button:document.getElementById('quota-refresh'),getSession:()=>user?{user,epoch:1,connected:true,endpoint:'synthetic'}:null,request:async()=>{
+  const scenario=document.getElementById('scenario').value;if(scenario==='failed')throw Error('synthetic unavailable');
+  const now=Date.now(),complete=scenario==='complete';return {status:'ok',asOf:now,completeWindow:complete,referenceRemaining:complete?16800:null,recordedTotal:3200,lastQuotaErrorAt:null,games:['small-mary','golden-poker-5pk','golden-poker-7pk'].map((gameId,i)=>({gameId,status:'ok',recorded:[2000,800,400][i],trackingSince:now-(complete?90000000:60000),lastRecordedAt:now}))};
+}});document.getElementById('signout').onclick=()=>{user=null;panel.sync();};
+</script></body></html>

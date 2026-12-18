@@ -1,12 +1,13 @@
-import { sendBackend } from './backend-transport.js?v=148772ab0002cced';
-import { createUsageNotice } from './arcade-usage.js?v=148772ab0002cced';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=148772ab0002cced';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=148772ab0002cced';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=148772ab0002cced';
-import { isDeveloper } from './account-state.js?v=148772ab0002cced';
-import { googleAvatar } from './leaderboard.js?v=148772ab0002cced';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=148772ab0002cced';
-import { registerUpdateGuard } from './app-update.js?v=148772ab0002cced';
+import { sendBackend } from './backend-transport.js?v=9d194e0e1e6ee350';
+import { mountQuotaMonitor } from './quota-monitor.js?v=9d194e0e1e6ee350';
+import { createUsageNotice } from './arcade-usage.js?v=9d194e0e1e6ee350';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=9d194e0e1e6ee350';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=9d194e0e1e6ee350';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=9d194e0e1e6ee350';
+import { isDeveloper } from './account-state.js?v=9d194e0e1e6ee350';
+import { googleAvatar } from './leaderboard.js?v=9d194e0e1e6ee350';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=9d194e0e1e6ee350';
+import { registerUpdateGuard } from './app-update.js?v=9d194e0e1e6ee350';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 
@@ -27,6 +28,13 @@ const betLabel=(value,total)=>gameBetLabel(activeGame,value,total);
 const resultLabel=event=>gameResultLabel(activeGame,event);
 let user=null, generation=0, watches=[], players=Object.create(null), presence=Object.create(null), alerts=Object.create(null), rows=[], status=null, connected=false, offset=0, page=0;
 let usageNotice={observe(){},refresh(){}};
+const quotaPanel=mountQuotaMonitor({container:$('quota-panel'),button:$('quota-refresh'),getSession:()=>{
+  const s=monitor?.states.get('small-mary');
+  if(!s||!isDeveloper(s.user))return null;
+  return {user:s.user,epoch:s.epoch,connected:s.connected,
+    endpoint:/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(s.status?.apiUrl||'')?s.status.apiUrl:null};
+},request:(s,isCurrent)=>sendBackend({endpoint:s.endpoint,command:{action:'quotaStatus'},getToken:()=>s.user.getIdToken(),
+  isCurrent,onUsage:value=>{if(activeGame==='small-mary')return usageNotice.observe(value);},timeoutMs:20000})});
 try{usageNotice=createUsageNotice({container:$('usage-notice'),gameId:'small-mary',getAccountKey:()=>user?.providerData?.find(p=>p.providerId==='google.com')?.uid||null});}catch{/* advisory only */}
 let selectedUid=null, selected=new Set(), detailVersion='', historyStop=null, historyMode='auditEvents', historyCursor=null, historyGeneration=0;
 let moderationTarget=null, grantTargets=[], pendingCommand=null, messageTimer, renderQueued=false;
@@ -222,6 +230,7 @@ function renderGames() {
   }
 }
 function useSnapshot(state,reason) {
+  quotaPanel.sync();
   if(state.id!==activeGame){scheduleRender();return;}
   if(activeEpoch!==state.epoch){
     resetView();activeEpoch=state.epoch;user=state.user;
@@ -252,9 +261,10 @@ function useSnapshot(state,reason) {
   scheduleRender();
 }
 function connectMonitors(){
-  monitor?.close();resetView();
+  monitor?.close();quotaPanel.sync();resetView();
   const entries=ARCADE_GAMES.map(game=>{const app=appSdk.getApp(game.id);return {...game,app,auth:authSdk.getAuth(app)};});
   monitor=createMonitorConnections({entries,authSdk,dbSdk,isDeveloper,onChange:useSnapshot});
+  quotaPanel.sync();
 }
 for(const card of document.querySelectorAll('[data-monitor-game]'))card.onclick=()=>{
   if(busy||loginBusy||pendingCommand||card.dataset.monitorGame===activeGame)return;

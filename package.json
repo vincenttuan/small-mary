@@ -1,6 +1,6 @@
 {
   "name": "small-mary",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,3 +16,4 @@
     "firebase": "^13.5.0"
   }
 }
+

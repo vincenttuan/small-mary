@@ -800,12 +800,14 @@ function trustedMaryUsage(user) {
 }
 function finishMaryUsage() {
   const request = maryUsageRequest; maryUsageRequest = null;
-  if (!request?.verified) return null;
+  if (!request) return null;
   const unavailable = { schemaVersion: 1, status: 'unavailable' };
-  if (!request.subject || !request.events.length) return unavailable;
+  if (!request.events.length) return request.verified ? unavailable : null;
   try {
     if (typeof ArcadeUsage === 'undefined') return unavailable;
-    const result = ArcadeUsage.recordUsage({ gameId: 'small-mary', googleSubject: request.subject, events: request.events });
+    const result = ArcadeUsage.recordUsage({ gameId: 'small-mary', googleSubject: request.verified ? request.subject : null,
+      events: request.events, quotaExhausted: maryQuotaFailed === true });
+    if (!request.verified || !request.subject) return unavailable;
     if (result?.schemaVersion !== 1 || result.status !== 'ok' || result.windowMs !== 86400000 || result.limit !== 1000 ||
         !Number.isSafeInteger(result.count) || result.count < 0 || result.count > 1000 ||
         result.warning !== (result.count === 1000) || result.isLowerBound !== (result.count === 1000) ||
@@ -816,6 +818,38 @@ function finishMaryUsage() {
     return { schemaVersion: 1, status: 'ok', windowMs: 86400000, limit: 1000,
       count: result.count, isLowerBound: result.isLowerBound, warning: result.warning,
       asOf: result.asOf, nextExpiryAt: result.nextExpiryAt, warningClearsAt: result.warningClearsAt };
+  } catch { return unavailable; }
+}
+
+// server/quota-summary.js
+// Server-only allowlist. Library errors and incomplete collection stay unknown.
+function readMaryQuotaSummary() {
+  const unavailable = { schemaVersion: 1, status: 'unavailable', actualRemaining: null };
+  try {
+    const s = ArcadeUsage.getQuotaSummary();
+    const ids = ['small-mary', 'golden-poker-5pk', 'golden-poker-7pk'];
+    const nonnegative = n => Number.isSafeInteger(n) && n >= 0;
+    const optional = n => n === null || nonnegative(n);
+    if (s?.schemaVersion !== 1 || !['ok','partial','unavailable'].includes(s.status) ||
+        !nonnegative(s.asOf) || s.quotaLimit !== 20000 || s.actualRemaining !== null ||
+        s.windowMs !== 86400000 || s.bucketMs !== 60000 || typeof s.completeWindow !== 'boolean' ||
+        !optional(s.recordedTotal) || !optional(s.referenceRemaining) || !optional(s.lastQuotaErrorAt) ||
+        !Array.isArray(s.games) || s.games.length !== 3) return unavailable;
+    const games = ids.map(gameId => {
+      const g = s.games.find(row => row?.gameId === gameId);
+      if (!g || !['ok','not-recorded','unavailable'].includes(g.status) ||
+          !optional(g.recorded) || !optional(g.trackingSince) || !optional(g.lastRecordedAt) || !optional(g.lastQuotaErrorAt) ||
+          (g.status === 'ok' ? g.recorded === null || g.trackingSince === null : g.recorded !== null)) throw Error('Invalid summary');
+      return { gameId, status:g.status, recorded:g.recorded, trackingSince:g.trackingSince,
+        lastRecordedAt:g.lastRecordedAt, lastQuotaErrorAt:g.lastQuotaErrorAt };
+    });
+    const complete = s.completeWindow && s.status === 'ok' && games.every(g => g.status === 'ok' && g.trackingSince <= Math.floor(s.asOf/60000)*60000-86400000);
+    const known = games.filter(g => g.status === 'ok'), total = known.length ? known.reduce((n,g)=>n+g.recorded,0) : null;
+    if (!optional(total) || total !== s.recordedTotal ||
+        s.referenceRemaining !== (complete ? Math.max(0,20000-total) : null)) return unavailable;
+    return { schemaVersion:1,status:s.status,asOf:s.asOf,quotaLimit:20000,actualRemaining:null,
+      referenceRemaining:s.referenceRemaining,windowMs:86400000,bucketMs:60000,completeWindow:complete,
+      recordedTotal:total,lastQuotaErrorAt:s.lastQuotaErrorAt,games };
   } catch { return unavailable; }
 }
 
@@ -1032,7 +1066,9 @@ function giftSearchDirectory() {
   } catch { /* Search still works if cache capacity is unavailable. */ }
   return profiles;
 }
+let maryQuotaSummaryRequested = false;
 function doPost(event) {
+  maryQuotaSummaryRequested = false;
   beginMaryUsage();
   let response;
   try { response = executeMaryPost(event); }
@@ -1041,10 +1077,13 @@ function doPost(event) {
     // A library failure must never replace a committed game response.
     try { const usage = finishMaryUsage(); if (response && usage) response.usage = usage; } catch {}
   }
+  // Only the verified developer read-only branch can request aggregate data.
+  // Include this execution's authentication attempt before reading the summary.
+  if (response?.ok && maryQuotaSummaryRequested) response.data = readMaryQuotaSummary();
   return backendJson(response);
 }
 function executeMaryPost(event) {
-  let lock, verifiedUser, observedAction;
+  let lock, verifiedUser, observedAction, quotaQuery = false;
   maryDiagnosticRoot=""; beginMaryStorage(); maryFetchCount=0; maryBudget=null;
   maryQuotaProbe=null;maryQuotaFetchSucceeded=false;maryQuotaFailed=false;
   try {
@@ -1052,9 +1091,17 @@ function executeMaryPost(event) {
     if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
+    quotaQuery = payload.command?.action === 'quotaStatus';
     checkMaryQuotaCircuit();
     const user = verifyPlayer(payload.idToken);
     verifiedUser = user; trustedMaryUsage(user);
+    if (quotaQuery) {
+      if (!isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以查看服務用量。');
+      if (!payload.command || Array.isArray(payload.command) || Object.keys(payload.command).length !== 1)
+        throw new GameError('invalid-argument', '用量查詢只接受 quotaStatus 操作。');
+      maryQuotaSummaryRequested = true;
+      return { ok: true, data: null };
+    }
     const admin = ['moderate','adminGrant'].includes(payload.command?.action);
     if (admin && !isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
     const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
@@ -1166,7 +1213,7 @@ function executeMaryPost(event) {
     const known = error instanceof GameError;
     // Aggregate only authenticated validation failures. Retries, stale revisions,
     // outages and high winnings are not treated as proof of cheating.
-    if (verifiedUser && known && ['invalid-argument', 'already-exists', 'permission-denied', 'failed-precondition'].includes(error.code)) {
+    if (!quotaQuery && verifiedUser && known && ['invalid-argument', 'already-exists', 'permission-denied', 'failed-precondition'].includes(error.code)) {
       try {
         const cache = CacheService.getScriptCache(), key = 'monitor-reject:' + verifiedUser.uid, now = Date.now();
         let counts = JSON.parse(cache.get(key) || 'null');
@@ -1188,7 +1235,7 @@ function executeMaryPost(event) {
     try {finishMaryQuotaProbe();} catch {}
   }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2', usageVersion: 1 }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2', usageVersion: 1, quotaMonitorVersion: 2 }); }
 
 // server/reopening-admin.js
 // Editor-only administrator operations. doPost's allowlist exposes none of these.
@@ -1463,6 +1510,17 @@ function checkUrlFetchAvailability() {
 // Editor-only, synthetic Library integration. Set the coordinated run ID once.
 // Never invoked by doPost, never counted as player activity, never retried.
 const MARY_USAGE_DIAGNOSTIC_RUN_ID = 'usage-integration-20261218-1750-v1';
+const MARY_QUOTA_DIAGNOSTIC_RUN_ID = '';
+function verifyQuotaMonitorLibraryRuntime() {
+  const runId=MARY_QUOTA_DIAGNOSTIC_RUN_ID;
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(runId))throw new Error('Set the coordinated quota diagnostic run ID first');
+  const summary=ArcadeUsage.recordDiagnosticQuota({runId,gameId:'small-mary',events:[{at:Date.now(),count:600}]});
+  if(summary?.recordedTotal!==600||summary.actualRemaining!==null||summary.referenceRemaining!==null)
+    throw new Error('Quota diagnostic mismatch; stop without retrying');
+  const result={verified:true,recordedTotal:summary.recordedTotal,actualRemaining:null,referenceRemaining:null,
+    urlFetchCalls:0,playerDataModified:false};
+  console.log(JSON.stringify(result));return result;
+}
 function verifyUsageLibraryRuntime() {
   const runId = MARY_USAGE_DIAGNOSTIC_RUN_ID;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(runId)) throw new Error('Set the coordinated diagnostic run ID first');

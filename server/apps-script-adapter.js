@@ -121,7 +121,9 @@ function giftSearchDirectory() {
   } catch { /* Search still works if cache capacity is unavailable. */ }
   return profiles;
 }
+let maryQuotaSummaryRequested = false;
 function doPost(event) {
+  maryQuotaSummaryRequested = false;
   beginMaryUsage();
   let response;
   try { response = executeMaryPost(event); }
@@ -130,10 +132,13 @@ function doPost(event) {
     // A library failure must never replace a committed game response.
     try { const usage = finishMaryUsage(); if (response && usage) response.usage = usage; } catch {}
   }
+  // Only the verified developer read-only branch can request aggregate data.
+  // Include this execution's authentication attempt before reading the summary.
+  if (response?.ok && maryQuotaSummaryRequested) response.data = readMaryQuotaSummary();
   return backendJson(response);
 }
 function executeMaryPost(event) {
-  let lock, verifiedUser, observedAction;
+  let lock, verifiedUser, observedAction, quotaQuery = false;
   maryDiagnosticRoot=""; beginMaryStorage(); maryFetchCount=0; maryBudget=null;
   maryQuotaProbe=null;maryQuotaFetchSucceeded=false;maryQuotaFailed=false;
   try {
@@ -141,9 +146,17 @@ function executeMaryPost(event) {
     if (body.length > 80000) throw new GameError('invalid-argument', '請求過大。');
     const payload = JSON.parse(body);
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
+    quotaQuery = payload.command?.action === 'quotaStatus';
     checkMaryQuotaCircuit();
     const user = verifyPlayer(payload.idToken);
     verifiedUser = user; trustedMaryUsage(user);
+    if (quotaQuery) {
+      if (!isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以查看服務用量。');
+      if (!payload.command || Array.isArray(payload.command) || Object.keys(payload.command).length !== 1)
+        throw new GameError('invalid-argument', '用量查詢只接受 quotaStatus 操作。');
+      maryQuotaSummaryRequested = true;
+      return { ok: true, data: null };
+    }
     const admin = ['moderate','adminGrant'].includes(payload.command?.action);
     if (admin && !isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
     const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
@@ -255,7 +268,7 @@ function executeMaryPost(event) {
     const known = error instanceof GameError;
     // Aggregate only authenticated validation failures. Retries, stale revisions,
     // outages and high winnings are not treated as proof of cheating.
-    if (verifiedUser && known && ['invalid-argument', 'already-exists', 'permission-denied', 'failed-precondition'].includes(error.code)) {
+    if (!quotaQuery && verifiedUser && known && ['invalid-argument', 'already-exists', 'permission-denied', 'failed-precondition'].includes(error.code)) {
       try {
         const cache = CacheService.getScriptCache(), key = 'monitor-reject:' + verifiedUser.uid, now = Date.now();
         let counts = JSON.parse(cache.get(key) || 'null');
@@ -277,4 +290,4 @@ function executeMaryPost(event) {
     try {finishMaryQuotaProbe();} catch {}
   }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2', usageVersion: 1 }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2', usageVersion: 1, quotaMonitorVersion: 2 }); }

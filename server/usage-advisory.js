@@ -17,12 +17,14 @@ function trustedMaryUsage(user) {
 }
 function finishMaryUsage() {
   const request = maryUsageRequest; maryUsageRequest = null;
-  if (!request?.verified) return null;
+  if (!request) return null;
   const unavailable = { schemaVersion: 1, status: 'unavailable' };
-  if (!request.subject || !request.events.length) return unavailable;
+  if (!request.events.length) return request.verified ? unavailable : null;
   try {
     if (typeof ArcadeUsage === 'undefined') return unavailable;
-    const result = ArcadeUsage.recordUsage({ gameId: 'small-mary', googleSubject: request.subject, events: request.events });
+    const result = ArcadeUsage.recordUsage({ gameId: 'small-mary', googleSubject: request.verified ? request.subject : null,
+      events: request.events, quotaExhausted: maryQuotaFailed === true });
+    if (!request.verified || !request.subject) return unavailable;
     if (result?.schemaVersion !== 1 || result.status !== 'ok' || result.windowMs !== 86400000 || result.limit !== 1000 ||
         !Number.isSafeInteger(result.count) || result.count < 0 || result.count > 1000 ||
         result.warning !== (result.count === 1000) || result.isLowerBound !== (result.count === 1000) ||

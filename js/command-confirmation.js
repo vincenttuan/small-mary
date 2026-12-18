@@ -1,4 +1,4 @@
-import { readAccount } from './account-state.js?v=148772ab0002cced';
+import { readAccount } from './account-state.js?v=9d194e0e1e6ee350';
 
 // Observe only the signed-in user's Firebase snapshot. Database rules prohibit
 // ALL client writes; these receipts are created by the authoritative backend.
