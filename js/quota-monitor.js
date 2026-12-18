@@ -36,7 +36,8 @@ export function mountQuotaMonitor({container,button,getSession,request}) {
   const node=(tag,text)=>{const e=doc.createElement(tag);e.textContent=text;return e;};
   const controller=createQuotaStatusController({getSession,request,onChange:view=>{
     container.hidden=!view.authorized;button.disabled=!view.canUpdate;button.textContent=view.busy?'更新中…':'手動更新';
-    message.textContent=view.error+(view.error&&view.snapshot?' 以下保留上次資料，並非即時狀態。':'');
+    const warning=view.error||(!view.busy&&!view.canUpdate?'小瑪莉監控連線尚未就緒，暫時無法更新。':'');
+    message.textContent=warning+(warning&&view.snapshot?' 以下保留上次資料，並非即時狀態。':'');
     body.replaceChildren();
     if(!view.snapshot){body.append(node('p','尚未查詢；不會自動消耗外連額度。請按「手動更新」。'));return;}
     const s=view.snapshot,grid=doc.createElement('div');grid.className='quota-metrics';

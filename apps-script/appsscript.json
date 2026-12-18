@@ -2,7 +2,7 @@
   "timeZone": "Asia/Taipei",
   "runtimeVersion": "V8",
   "exceptionLogging": "STACKDRIVER",
-  "dependencies": { "libraries": [{ "userSymbol": "ArcadeUsage", "libraryId": "1up9N2Fvadgl-_dZxBXxoJSpTbIFiH_6o6We62z3m3iEvYGoSTddHvCEd", "version": "1", "developmentMode": false }] },
+  "dependencies": { "libraries": [{ "userSymbol": "ArcadeUsage", "libraryId": "1up9N2Fvadgl-_dZxBXxoJSpTbIFiH_6o6We62z3m3iEvYGoSTddHvCEd", "version": "3", "developmentMode": false }] },
   "oauthScopes": [
     "https://www.googleapis.com/auth/script.external_request",
     "https://www.googleapis.com/auth/firebase.database",

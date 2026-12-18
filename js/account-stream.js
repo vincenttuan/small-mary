@@ -1,5 +1,5 @@
-import { needsAccountOpen } from './account-loading.js?v=9d194e0e1e6ee350';
-import { readAccount } from './account-state.js?v=9d194e0e1e6ee350';
+import { needsAccountOpen } from './account-loading.js?v=16ffa8c03d5dcbdd';
+import { readAccount } from './account-state.js?v=16ffa8c03d5dcbdd';
 
 // Install one live subscription immediately. A temporary disconnect does not
 // strand initialization behind a failed get(), or require a Google sign-out.
