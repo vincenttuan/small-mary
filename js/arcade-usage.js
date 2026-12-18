@@ -40,6 +40,8 @@ export function createUsageNotice({container,gameId,getAccountKey,storage=defaul
   function readSaved(){try{return storageKey?parseSaved(storage?.getItem(storageKey)):null;}catch{return null;}}
   function applySaved(saved){if(saved&&newer(saved.usage,snapshot)){snapshot=saved.usage;receivedAt=saved.receivedAt;uncertain=false;render();}}
   function refresh(){
+    if(destroyed)return Promise.resolve();
+    if(generation>0&&accountNow()===account){applySaved(readSaved());return binding;}
     const gen=++generation;account=accountNow();const captured=account;storageKey=null;snapshot=null;uncertain=false;clearTimer();render();
     binding=(async()=>{
       if(!captured||!crypto?.subtle)return;

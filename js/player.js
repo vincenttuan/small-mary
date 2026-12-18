@@ -1,16 +1,16 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
-  guessMultiplier } from './core.js?v=d19b8d374177cbef';
-import { playRunTimeline, liveWheel } from './run-timing.js?v=d19b8d374177cbef';
-import { bootAccountUI } from './account-ui.js?v=d19b8d374177cbef';
-import { createRewardNotice } from './reward-notice.js?v=d19b8d374177cbef';
-import { createGiftUI } from './gift-ui.js?v=d19b8d374177cbef';
-import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=d19b8d374177cbef';
-import { previewSelection, sameBetBalance } from './bet-selection.js?v=d19b8d374177cbef';
-import { withImmediateFeedback } from './action-feedback.js?v=d19b8d374177cbef';
-import { animateCollection, collectionTiming } from './collection.js?v=d19b8d374177cbef';
-import { createMusicPlayer, roundMusic } from './music.js?v=d19b8d374177cbef';
-import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=d19b8d374177cbef';
-import { setupPrediction, bestSelection } from './prediction.js?v=d19b8d374177cbef';
+  guessMultiplier } from './core.js?v=715a227c991c9bec';
+import { playRunTimeline, liveWheel } from './run-timing.js?v=715a227c991c9bec';
+import { bootAccountUI } from './account-ui.js?v=715a227c991c9bec';
+import { createRewardNotice } from './reward-notice.js?v=715a227c991c9bec';
+import { createGiftUI } from './gift-ui.js?v=715a227c991c9bec';
+import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=715a227c991c9bec';
+import { previewSelection, sameBetBalance } from './bet-selection.js?v=715a227c991c9bec';
+import { withImmediateFeedback } from './action-feedback.js?v=715a227c991c9bec';
+import { animateCollection, collectionTiming } from './collection.js?v=715a227c991c9bec';
+import { createMusicPlayer, roundMusic } from './music.js?v=715a227c991c9bec';
+import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=715a227c991c9bec';
+import { setupPrediction, bestSelection } from './prediction.js?v=715a227c991c9bec';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -84,7 +84,7 @@ const audio = new Map();
 function getSound(name) {
   let sound = audio.get(name);
   if (!sound) {
-    sound = new Audio(`./assets/sounds/${name}.mp3?v=d19b8d374177cbef`);
+    sound = new Audio(`./assets/sounds/${name}.mp3?v=715a227c991c9bec`);
     sound.preload = 'auto';
     sound.hidden = true;
     sound.dataset.sound = name;
@@ -188,7 +188,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   }, betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=d19b8d374177cbef" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=715a227c991c9bec" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });
