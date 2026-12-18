@@ -195,7 +195,7 @@ serviceStatus快取只作前置提示；原子提交規則直接讀當下維護�
 
 正式完成紀錄：同一 Apps Script 入口已更新至版本12；隔離schema2驗收通過，維護後確認執行中／暫停／延誤均0筆，已恢復原 `gameEnabled:true`、`developerTesting:false`，`backendStorageVersion:2`。本輪共26次Google UrlFetch，無真人下注或轉分。前端v1.7.4與預設規則配置一併更新。
 
-## 最近24小時用量提醒（候選，未部署）
+## 最近24小時用量提醒（v1.7.5）
 
 依驗證後的Google provider rawId，透過三款共用的owner-only `ArcadeUsage.recordUsage` Library累計外部呼叫嘗試。一般HTTP請求只回報一次，不增加UrlFetch；同一指令重試真的發出新呼叫仍計數。fetchAll按URL數計算，dispatch時記錄伺服器時間；包括辨識成功的Google驗證、失敗外連與catch監控寫入。不以局數、revision或本機時間推算。無法驗證身份的呼叫不歸人，GET健康與編輯器診斷不計玩家活動。
 
@@ -203,6 +203,6 @@ serviceStatus快取只作前置提示；原子提交規則直接讀當下維護�
 
 遊戲可先由Firebase權威回執完成動畫，原本HTTP仍在原總時限內等待usage；不延遲遊戲ack、不重POST。晚到回覆只通知相同登入session，登出或切帳號後忽略。共用UI在帳號列下方，監控頁也有開發者自己的用量提醒。
 
-候選已固定owner-only Library版本1（developmentMode:false），manifest只增加Library依賴，既有scope完全保留，無trigger。2026-12-18 17:53:05（台北）唯一一次 `verifyUsageLibraryRuntime` 雲端合成驗收回傳count600、warning:false、0 UrlFetch、playerDataModified:false；共用runId供另外兩款接續300與100驗證。只保存草稿，尚未切正式deployment，正式v1.7.4／後端12保持不變。307項本地測試及語法／版本檢查通過。手機視覺驗收尚待可連線的HTTPS隔離預覽；未以受限的data URL繞過瀏覽器政策。
+已固定owner-only Library版本1（developmentMode:false），manifest只增加Library依賴，既有scope完全保留，無trigger。2026-12-18 17:53:05（台北）唯一一次 `verifyUsageLibraryRuntime` 雲端合成驗收回傳count600、warning:false、0 UrlFetch、playerDataModified:false；另外兩款接續300與100後，確認共用累計900／1000及達門檻提醒。17:57更新同一正式入口至後端13，單次健康GET核對usageVersion:1及atomic-rules-v2。無維護、無調整flags/rules/玩家牌局。307項本地測試及語法／版本檢查通過；`tests/usage-preview.html` 是無Firebase、無登入的合成手機介面驗收頁。
 
 平台硬終止可能無法上報，這是已記錄呼叫嘗試而非Google完整帳單，也不回補上線前歷史。共同契約來源為arcade-lobby/shared/USAGE-CONTRACT.md。

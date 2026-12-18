@@ -1,5 +1,19 @@
 {
-  "version": 12,
+  "version": 13,
+  "usage": {
+    "version": "1.7.5",
+    "backendVersion": 13,
+    "sourceCommit": "403bee5",
+    "libraryVersion": 1,
+    "deployedAtTaipei": "2026-12-18T17:57:00+08:00",
+    "diagnosticAtTaipei": "2026-12-18T17:53:05+08:00",
+    "diagnosticCount": 600,
+    "crossGameCounts": [600, 900, 1000],
+    "googleUrlFetchCalls": 0,
+    "playerDataModified": false,
+    "unitTestsPassed": 307,
+    "healthUsageVersion": 1
+  },
   "adminSourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
   "gifts": {
     "sourceCommit": "0a16cdaf8f47cdb5efa53319cc3c814e89a20c6a",
