@@ -1,11 +1,12 @@
-import { sendBackend } from './backend-transport.js?v=06221f09c137242c';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=06221f09c137242c';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=06221f09c137242c';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=06221f09c137242c';
-import { isDeveloper } from './account-state.js?v=06221f09c137242c';
-import { googleAvatar } from './leaderboard.js?v=06221f09c137242c';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=06221f09c137242c';
-import { registerUpdateGuard } from './app-update.js?v=06221f09c137242c';
+import { sendBackend } from './backend-transport.js?v=d19b8d374177cbef';
+import { createUsageNotice } from './arcade-usage.js?v=d19b8d374177cbef';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=d19b8d374177cbef';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=d19b8d374177cbef';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=d19b8d374177cbef';
+import { isDeveloper } from './account-state.js?v=d19b8d374177cbef';
+import { googleAvatar } from './leaderboard.js?v=d19b8d374177cbef';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=d19b8d374177cbef';
+import { registerUpdateGuard } from './app-update.js?v=d19b8d374177cbef';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 
@@ -25,6 +26,8 @@ const caps=()=>monitorCapabilities(activeGame,status);
 const betLabel=(value,total)=>gameBetLabel(activeGame,value,total);
 const resultLabel=event=>gameResultLabel(activeGame,event);
 let user=null, generation=0, watches=[], players=Object.create(null), presence=Object.create(null), alerts=Object.create(null), rows=[], status=null, connected=false, offset=0, page=0;
+let usageNotice={observe(){},refresh(){}};
+try{usageNotice=createUsageNotice({container:$('usage-notice'),gameId:'small-mary',getAccountKey:()=>user?.providerData?.find(p=>p.providerId==='google.com')?.uid||null});}catch{/* advisory only */}
 let selectedUid=null, selected=new Set(), detailVersion='', historyStop=null, historyMode='auditEvents', historyCursor=null, historyGeneration=0;
 let moderationTarget=null, grantTargets=[], pendingCommand=null, messageTimer, renderQueued=false;
 function savePending(){try{const key=pendingAdminKey(activeGame,user.uid);pendingCommand?sessionStorage.setItem(key,JSON.stringify(pendingCommand)):sessionStorage.removeItem(key);}catch{}}
@@ -169,7 +172,8 @@ async function executeAdmin(command) {
       else if(deferredQuota)reject(deferredQuota);
     },()=>{firstSnapshot=true;if(deferredQuota)reject(deferredQuota);});
     if(finished)return;
-    sendBackend({endpoint:status.apiUrl,command,getToken:()=>actor.getIdToken(),isCurrent:()=>session===generation&&!finished,timeoutMs:45000})
+    sendBackend({endpoint:status.apiUrl,command,getToken:()=>actor.getIdToken(),isCurrent:()=>session===generation&&!finished,
+      isUsageCurrent:()=>session===generation,onUsage:usage=>usageNotice.observe(usage),timeoutMs:45000})
       .then(data=>{if(session!==generation)throw new Error('登入狀態已變更。');resolve(data);}).catch(error=>{
         if(error.reason==='google-urlfetch-daily'&&!firstSnapshot){
           // A known receipt can still finish the action during browser backoff.
@@ -191,6 +195,7 @@ for(const name of ['search','filter'])$(name).addEventListener(name==='search'?'
 function resetView() {
   generation++; historyStop?.(); historyStop=null; historyGeneration++; activeEpoch=-1;
   user=null; status=null; connected=false; rows=[]; players=Object.create(null); presence=Object.create(null); alerts=Object.create(null);
+  try{usageNotice.refresh();}catch{}
   rowsByUid.clear();rowNodes.clear();ranks=null;feedDirty=true;selected.clear();selectedUid=null;detailVersion='';pendingCommand=null;page=0;
   $('detail').hidden=true;$('dashboard').hidden=true;
   for(const id of ['players','feed','history','detail-content','grant-recipients'])$(id).replaceChildren();
@@ -220,6 +225,7 @@ function useSnapshot(state,reason) {
   if(state.id!==activeGame){scheduleRender();return;}
   if(activeEpoch!==state.epoch){
     resetView();activeEpoch=state.epoch;user=state.user;
+    try{usageNotice.refresh();}catch{}
     if(user){try{const saved=JSON.parse(sessionStorage.getItem(pendingAdminKey(activeGame,user.uid))||'null');if(saved&&['adminGrant','moderate'].includes(saved.action)&&typeof saved.requestId==='string'&&saved.args)pendingCommand=saved;}catch{}}
   }
   db=state.db;user=state.user;status=state.status;connected=state.connected;offset=state.offset;

@@ -24,7 +24,7 @@ async function fixture(userOverrides = {}) {
     providerData: [{ providerId: 'google.com' }], getIdToken: async () => 'test-token', ...userOverrides };
   let record = applyCommand(null, { action: 'open', args: {}, requestId: 'initial-request-id' }, user, { now: clock }).record;
   const status = { gameEnabled: true, apiUrl: 'https://script.google.com/macros/s/test-deployment/exec' };
-  const notice = {}, connections = [];
+  const notice = {}, connections = [], usages = [], usageAccounts = [];
   const listeners = new Map(), calls = [], states = [], reads = [], presenceUpdates = [], authCalls = [];
   const snapshot = value => ({ val: () => value });
   const quotaGuard=createQuotaGuard({storage:null,now:()=>clock});
@@ -61,9 +61,10 @@ async function fixture(userOverrides = {}) {
   });
   vm.runInContext(source + '\nglobalThis.connect = connectAccount;', context);
   const service = await context.connect({ onSession() {}, onState: (state, revision) => states.push({ state, revision }),
+    onUsage: value => usages.push(value), onUsageAccount: value => usageAccounts.push(value),
     onConnection: value => connections.push(value), onLeaderboardPresence: value => presenceUpdates.push(value), onError: error => { throw error; } });
   await authChanged(user);
-  return { service, calls, states, reads, listeners, presenceUpdates, authCalls, emit, notice, connections, record: () => record,
+  return { service, calls, states, reads, listeners, usages, usageAccounts, presenceUpdates, authCalls, emit, notice, connections, record: () => record,
     switchToPlayer: () => authChanged({ ...user, email: 'player@example.com' }),
     commit(index, draw = 3) {
       const command = calls[index].command;
@@ -224,4 +225,18 @@ test('quota expiry only permits a manual retry with the original command',async(
   f.advance(300001);await flush();assert.equal(f.calls.length,1);
   const retry=f.service.change('playSelection',args);await flush();assert.deepEqual(f.calls[1].command,f.calls[0].command);
   f.commit(1);await retry;f.calls[1].http.reject(new Error('late response'));await flush();await f.logout();
+});
+
+test('receipt finishes immediately while original late HTTP delivers usage only to current account',async()=>{
+  const f=await fixture({providerData:[{providerId:'google.com',uid:'google-synthetic'}]});f.advance(300);
+  const pending=f.service.change('playSelection',{bets:[1,0,0,0,0,0,0,0]});await flush();f.commit(0);await pending;
+  assert.equal(f.calls.length,1);assert.deepEqual(f.usages,[]);assert.equal(f.usageAccounts.at(-1),'google-synthetic');
+  const usage={schemaVersion:1,status:'ok',warning:true};f.calls[0].http.resolve({ok:true,json:async()=>({ok:true,data:{},usage})});await flush();assert.deepEqual(f.usages,[usage]);await f.logout();assert.equal(f.usageAccounts.at(-1),null);
+});
+test('late original HTTP cannot show usage after signout or an account switch',async()=>{
+  for(const logout of [true,false]){
+    const f=await fixture();f.advance(300);const pending=f.service.change('playSelection',{bets:[1,0,0,0,0,0,0,0]});await flush();f.commit(0);await pending;
+    if(logout)await f.logout();else await f.switchToPlayer();
+    f.calls[0].http.resolve({ok:true,json:async()=>({ok:true,data:{},usage:{warning:true}})});await flush();assert.deepEqual(f.usages,[]);await f.logout();
+  }
 });

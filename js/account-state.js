@@ -1,4 +1,4 @@
-import { initialState, restoreState } from './core.js?v=06221f09c137242c';
+import { initialState, restoreState } from './core.js?v=d19b8d374177cbef';
 
 export function openAccount(current, now = Date.now()) {
   // Only a genuinely missing cloud record receives the welcome balance.

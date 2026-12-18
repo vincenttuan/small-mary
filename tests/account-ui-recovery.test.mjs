@@ -12,7 +12,7 @@ async function fixture(bootError) {
       addEventListener(name, callback) { this.events[name] = callback; }, removeAttribute() {}, setAttribute() {} });
     return elements.get(id);
   };
-  let observer;
+  let observer;const usageSeen=[],usageKeys=[];
   const service = { watchLeaderboard() {}, retryLoad: () => actions.push('reload-account'),
     login: () => actions.push('google-login'), logout: () => actions.push('logout') };
   const context = vm.createContext({
@@ -21,13 +21,14 @@ async function fixture(bootError) {
     navigator: { userAgent: 'test' }, setTimeout, clearTimeout,
     createAnnouncement: () => ({ session() {}, update() {}, dismiss() {} }),
     createLoginPrompt: () => ({ session() {} }),
+    createUsageNotice: options => ({ observe(value) {usageSeen.push(value);}, refresh() {usageKeys.push(options.getAccountKey());} }),
     setupLeaderboard: () => ({ session() {}, update() {}, presence() {} }),
     isLineBrowser: () => false, externalGameUrl: x => x, chromeGameUrl: x => x,
     connectAccount: async options => { observer = options; if (bootError) throw bootError; return service; },
   });
   vm.runInContext(source + '\nglobalThis.boot = bootAccountUI;', context);
   await context.boot({ onReady() {}, onSession() {}, onState() {}, onError() {} });
-  return { element, observer, actions };
+  return { element, observer, actions, usageSeen, usageKeys };
 }
 test('account read failure offers reload without another Google popup; fresh state clears error', async () => {
   const f = await fixture();
@@ -61,4 +62,10 @@ test('unknown secondary session is shown as loading, never signed out or missing
   assert.equal(f.element('arcade-login-retry').hidden, true);
   f.observer.onSharedSessions([{ googleSubject: 'same' }, { errorCode: 'auth/network-request-failed' }]);
   assert.match(f.element('arcade-auth-text').textContent, /尚未恢復/);
+});
+
+test('usage view follows Google account identity separately from score and sign-in errors',async()=>{
+  const f=await fixture();f.observer.onUsageAccount('google-account-one');const usage={status:'ok',warning:true};f.observer.onUsage(usage);
+  f.observer.onUsageAccount(null);f.observer.onUsageAccount('google-account-two');
+  assert.deepEqual(f.usageKeys,['google-account-one',null,'google-account-two']);assert.deepEqual(f.usageSeen,[usage]);assert.deepEqual(f.actions,[]);
 });

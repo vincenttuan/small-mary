@@ -1,4 +1,4 @@
-import { selectBets } from './core.js?v=06221f09c137242c';
+import { selectBets } from './core.js?v=d19b8d374177cbef';
 
 export function previewSelection(state, bets) {
   return bets === null ? state : selectBets({ ...state }, bets);

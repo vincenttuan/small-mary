@@ -67,3 +67,19 @@ test('a game budget or short throttle does not create an owner-wide browser cool
     assert.equal(guard.remainingMs(),0);
   }
 });
+
+test('usage observer failure never changes success, and authenticated errors may carry an advisory',async()=>{
+  const usage={schemaVersion:1,status:'unavailable'},data={revision:8};
+  assert.equal(await sendBackend({...base,onUsage:()=>{throw Error('view failed');},fetcher:async()=>({ok:true,json:async()=>({ok:true,data,usage})})}),data);
+  const observations=[];await assert.rejects(sendBackend({...base,onUsage:value=>observations.push(value),fetcher:async()=>({ok:true,json:async()=>({ok:false,error:{code:'failed-precondition'},usage})})}),{code:'failed-precondition'});assert.deepEqual(observations,[usage]);
+});
+test('usage response after original total deadline is ignored without an extra fetch',async()=>{
+  let resolve,posts=0;const seen=[];
+  const response=sendBackend({...base,timeoutMs:10,onUsage:x=>seen.push(x),fetcher:()=>{posts++;return new Promise(r=>resolve=r);}});
+  await assert.rejects(response,{code:'unavailable'});resolve({ok:true,json:async()=>({ok:true,data:{},usage:{warning:true}})});await new Promise(r=>setImmediate(r));assert.deepEqual(seen,[]);assert.equal(posts,1);
+});
+test('admin receipt send guard can stop new POST while existing HTTP uses session-only usage guard',async()=>{
+  let finished=false,resolve;const observations=[];
+  const pending=sendBackend({...base,isCurrent:()=>!finished,isUsageCurrent:()=>true,onUsage:x=>observations.push(x),fetcher:()=>new Promise(r=>resolve=r)});
+  await new Promise(r=>setImmediate(r));finished=true;const usage={warning:true};resolve({ok:true,json:async()=>({ok:true,data:{},usage})});await pending;assert.deepEqual(observations,[usage]);
+});

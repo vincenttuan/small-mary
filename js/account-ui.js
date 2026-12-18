@@ -1,12 +1,16 @@
-import { connectAccount } from './account.js?v=06221f09c137242c';
-import { createAnnouncement } from './announcement.js?v=06221f09c137242c';
-import { setupLeaderboard } from './leaderboard-ui.js?v=06221f09c137242c';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=06221f09c137242c';
-import { createLoginPrompt } from './login-prompt.js?v=06221f09c137242c';
+import { connectAccount } from './account.js?v=d19b8d374177cbef';
+import { createAnnouncement } from './announcement.js?v=d19b8d374177cbef';
+import { setupLeaderboard } from './leaderboard-ui.js?v=d19b8d374177cbef';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=d19b8d374177cbef';
+import { createLoginPrompt } from './login-prompt.js?v=d19b8d374177cbef';
+import { createUsageNotice } from './arcade-usage.js?v=d19b8d374177cbef';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {
   let account, signedInUser = null, bootFailed = false, loadRecovery = false;
+  let usageAccount = null;
+  let usageNotice = { observe() {}, refresh() {} };
+  try { usageNotice = createUsageNotice({ container: $('usage-notice'), gameId: 'small-mary', getAccountKey: () => usageAccount }); } catch { /* advisory only */ }
   const loginPrompt = createLoginPrompt({ dialog: $('login-dialog'), panel: $('login-panel'), opener: $('login-open'), later: $('login-later') });
   let syncStatus = 'idle', syncTimer, retryAction = 'login';
   function syncNotice(text, retry = false, timeout = 0) {
@@ -92,6 +96,8 @@ export async function bootAccountUI(callbacks) {
   }
   try {
     account = await connectAccount({
+      onUsage: usage => usageNotice.observe(usage),
+      onUsageAccount(subject) { usageAccount = subject; usageNotice.refresh(); },
       onSyncStatus,
       onSharedSessions(sessions) {
         if (syncStatus !== 'idle') return;

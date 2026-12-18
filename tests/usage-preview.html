@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>用量提醒隔離預覽</title><link rel="stylesheet" href="../css/player.css?v=account-row1"><script type="module" src="../js/haptics.js"></script>
+</head><body><main class="app-shell"><p style="font-size:12px">介面預覽：合成玩家，不登入、不發點。</p>  <div id="account-bar" class="account-bar">
+    <span class="account-avatar" aria-hidden="true"><svg viewBox="0 0 36 36" focusable="false"><circle cx="18" cy="12" r="6"/><path d="M6 34v-5a12 12 0 0 1 24 0v5Z"/></svg><img id="account-avatar" alt="" referrerpolicy="no-referrer" width="36" height="36" hidden></span>
+    <div class="account-identity"><span id="account-name" title="測試玩家名字很長">測試玩家名字很長</span><span id="connection">雲端已連線</span></div>
+    <section id="daily-panel" class="daily-panel" aria-label="每日打卡"><button id="daily-checkin" type="button" aria-describedby="daily-hint" disabled>✓ 今日已領取</button><span id="daily-hint" hidden>每天領一次，台灣時間 00:00 換日</span></section>
+    <button id="logout" type="button">登出</button>
+  </div>
+<div id="usage-notice"></div><img src="../assets/images/Background05.jpg" alt="機台背景預覽" style="width:100%;display:block"><p><button id="warning">達到1000次</button> <button id="clear">低於門檻</button> <button id="unavailable">統計無法更新</button> <button id="switch">切換帳號</button></p></main><script type="module">
+import {createUsageNotice} from '../js/arcade-usage.js';
+let key='synthetic-preview-one';const notice=createUsageNotice({container:document.getElementById('usage-notice'),gameId:'small-mary',getAccountKey:()=>key,storage:null});
+const sample=warning=>{const now=Date.now();return {schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count:warning?1000:999,isLowerBound:warning,warning,asOf:now,nextExpiryAt:now+3600000,warningClearsAt:warning?now+3600000:null};};
+document.getElementById('warning').onclick=()=>notice.observe(sample(true));document.getElementById('clear').onclick=()=>notice.observe(sample(false));document.getElementById('unavailable').onclick=()=>notice.observe({schemaVersion:1,status:'unavailable'});document.getElementById('switch').onclick=()=>{key=key==='synthetic-preview-one'?'synthetic-preview-two':'synthetic-preview-one';notice.refresh();};
+await notice.observe(sample(true));
+</script></body></html>

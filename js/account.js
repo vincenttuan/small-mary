@@ -1,13 +1,13 @@
-import { createArcadeAuth } from './arcade-auth.js?v=06221f09c137242c';
-import { readAccount, isDeveloper } from './account-state.js?v=06221f09c137242c';
-import { rankLeaderboard } from './leaderboard.js?v=06221f09c137242c';
-import { createAccountStream } from './account-stream.js?v=06221f09c137242c';
-import { sendBackend } from './backend-transport.js?v=06221f09c137242c';
-import { createCooldownGate } from './cooldown-gate.js?v=06221f09c137242c';
-import { createCommandConfirmation } from './command-confirmation.js?v=06221f09c137242c';
-import { createPresence } from './presence.js?v=06221f09c137242c';
+import { createArcadeAuth } from './arcade-auth.js?v=d19b8d374177cbef';
+import { readAccount, isDeveloper } from './account-state.js?v=d19b8d374177cbef';
+import { rankLeaderboard } from './leaderboard.js?v=d19b8d374177cbef';
+import { createAccountStream } from './account-stream.js?v=d19b8d374177cbef';
+import { sendBackend } from './backend-transport.js?v=d19b8d374177cbef';
+import { createCooldownGate } from './cooldown-gate.js?v=d19b8d374177cbef';
+import { createCommandConfirmation } from './command-confirmation.js?v=d19b8d374177cbef';
+import { createPresence } from './presence.js?v=d19b8d374177cbef';
 
-export async function connectAccount({ onSession, onState, onConnection, onError, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
+export async function connectAccount({ onSession, onState, onConnection, onError, onUsage = () => {}, onUsageAccount = () => {}, onLeaderboard = () => {}, onLeaderboardPresence = () => {}, onRewards = () => {}, onDaily = () => {}, onGifts = () => {}, onClock = () => {}, onService = () => {}, onSyncStatus = () => {}, onSharedSessions = () => {} }) {
   const sdk = 'https://www.gstatic.com/firebasejs/13.5.0/';
   const [appSdk, authSdk, dbSdk] = await Promise.all(
     ['firebase-app.js', 'firebase-auth.js', 'firebase-database.js'].map(file => import(sdk + file)));
@@ -69,7 +69,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     const player = currentUser, session = generation;
     if (!player || !endpoint) throw new Error('免費安全後端尚未完成部署，存檔已保留。');
     return sendBackend({ endpoint, command, getToken: () => player.getIdToken(),
-      isCurrent: () => session === generation });
+      isCurrent: () => session === generation, onUsage });
   }
   authSdk.onAuthStateChanged(auth, async user => {
     const session = ++generation;
@@ -77,6 +77,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     presence?.close(); presence = null; moderation = null;
     ++leaderboardGeneration; stopLeaderboardPresence?.(); stopLeaderboardPresence = null; onLeaderboardPresence(null);
     stopLeaderboard?.(); currentUser = null; revision = -1; pendingRequest = null;
+    try { onUsageAccount(null); } catch { /* advisory UI cannot interrupt auth */ }
     cooldown.reset(); confirmation.reset();
     updateService(serviceStatus);
     onSession(null, !!user);
@@ -84,6 +85,7 @@ export async function connectAccount({ onSession, onState, onConnection, onError
     try {
       if (!user.emailVerified || !user.providerData.some(provider => provider.providerId === 'google.com')) throw new Error('請使用已驗證的 Google 帳號登入。');
       currentUser = user;
+      try { onUsageAccount(user.providerData.find(provider => provider.providerId === 'google.com')?.uid || null); } catch { /* advisory only */ }
       onSession({ uid: user.uid, name: user.displayName || '玩家', photoURL: user.photoURL || '', developer: isDeveloper(user) }, false);
       const openCommand = { action: 'open', args: {}, requestId: crypto.randomUUID() };
       function startStream() {

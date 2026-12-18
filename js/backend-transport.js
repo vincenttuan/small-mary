@@ -1,10 +1,10 @@
 // A timeout means unknown outcome, never a refund or permission for a new bet.
 // Realtime receipts can finish the UI independently; do not amplify a slow
 // Apps Script queue by automatically posting every request a second time.
-import { createQuotaGuard } from './arcade-quota.js?v=06221f09c137242c';
+import { createQuotaGuard } from './arcade-quota.js?v=d19b8d374177cbef';
 const sharedQuotaGuard=createQuotaGuard();
 export async function sendBackend({ endpoint, command, getToken, isCurrent,
-  fetcher = fetch, timeoutMs = 20000, quotaGuard=sharedQuotaGuard }) {
+  fetcher = fetch, timeoutMs = 20000, quotaGuard=sharedQuotaGuard, onUsage=()=>{}, isUsageCurrent=isCurrent }) {
   quotaGuard.assertAllowed();
   const controller = new AbortController();
   let timer;
@@ -24,6 +24,11 @@ export async function sendBackend({ endpoint, command, getToken, isCurrent,
         body: JSON.stringify({ idToken, command }), signal: controller.signal });
       if (!response.ok) throw Object.assign(new Error('後端連線暫時不穩，請稍候重試同一操作。'), { code: 'unavailable' });
       const payload = await response.json();
+      // Receipt confirmation may already have finished the game. The original
+      // HTTP still has its original deadline; never send another usage request.
+      if (!controller.signal.aborted && isUsageCurrent()) {
+        try { if (payload.usage) onUsage(payload.usage); } catch { /* advisory only */ }
+      }
       quotaGuard.observe(payload.error);quotaGuard.observe(payload.quota);
       if (!payload.ok) throw Object.assign(new Error(payload.error?.message || '操作未完成。'), {
         code:payload.error?.code||'internal',reason:payload.error?.reason,scope:payload.error?.scope,retryAfterMs:payload.error?.retryAfterMs });
