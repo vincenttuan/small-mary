@@ -12,7 +12,18 @@
     "diagnosticUrlFetchCalls": 0,
     "playerDataModified": false,
     "unitTestsPassed": 319,
-    "healthQuotaMonitorVersion": 2
+    "healthQuotaMonitorVersion": 2,
+    "pagesRun": 50276691086,
+    "pagesStatus": "success",
+    "mobileSyntheticVerified": true,
+    "productionQuery": {
+      "checkedOn": "2026-12-18",
+      "timeRangeTaipei": "18:33-18:34",
+      "attemptedOnceByCoordinator": true,
+      "result": "google-urlfetch-daily",
+      "successSummaryVerified": false,
+      "retried": false
+    }
   },
   "usage": {
     "version": "1.7.5",

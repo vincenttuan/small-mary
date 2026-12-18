@@ -216,3 +216,5 @@ serviceStatus快取只作前置提示；原子提交規則直接讀當下維護�
 統計讀取在本次attempt回報後，且必須取得Library的私有aggregateRecorded:true，回傳欄位經allowlist檢查，該旗標不傳給玩家。個人提醒成功但總量記帳失敗也不冒充最新統計。查詢故障保留舊snapshot並標示非即時；登出／換帳號清除私有畫面，晚回不跨session。沒有poll、頁籤切換查詢或自動重試。319項完整測試及語法／版本檢查通過；真Library原碼與Mary摘要檢查器的4項純記憶體串接也通過。純合成 `tests/quota-monitor-preview.html` 無Firebase/後端連線。
 
 2026-12-18 18:26:17（台北）唯一+600隔離驗收通過，status:partial、actualRemaining/referenceRemaining皆null、0 UrlFetch、不改玩家。三站600→900→1000共用聚合通過後，18:29正式切換既有endpoint至後端14、固定Library3；健康GET核對quotaMonitorVersion:2。未修改scope、rules、flags或牌局，未啟用跨站轉帳與trigger。
+
+Pages 50276691086成功，正式v1.7.6／build16ffa8c03d5dcbdd已確認。整合端以360px合成預覽驗證初始資料不足、收集跨度滿一天的參考估算、查詢失敗保留舊值、登出隱藏、無水平溢出及console錯誤。18:33–18:34只做一次正式開發者手動查詢，遭Google每日外連額度受限，UI正確提示無法驗證／取得最新用量，沒有假裝剩餘為0；已停止重試。**成功讀取正式summary的實機驗收尚未取得**，待額度恢復後由使用者手動更新，不能將合成驗收描述為正式成功查詢。
