@@ -89,7 +89,7 @@ function verifyPlayer(idToken) {
   const user = JSON.parse(response.getContentText()).users?.[0];
   if (!user || user.disabled || !user.emailVerified || !user.providerUserInfo?.some(p => p.providerId === 'google.com') || !/^[A-Za-z0-9_-]{1,128}$/.test(user.localId)) throw new GameError('unauthenticated', '請使用已驗證的 Google 帳號。');
   if(claims.sub!==user.localId)throw new GameError('unauthenticated','登入來源不正確。');
-  return { uid: user.localId, email: user.email, emailVerified: true, displayName: user.displayName || '玩家', photoURL: user.photoUrl || '', providerData: [{ providerId: 'google.com' }] };
+  return { uid: user.localId, email: user.email, emailVerified: true, displayName: user.displayName || '玩家', photoURL: user.photoUrl || '', providerData: [{ providerId: 'google.com' }], googleSubject: user.providerUserInfo.find(p => p.providerId === 'google.com')?.rawId };
 }
 function rankingEntry(user, record) {
   const name = String(user.displayName || '').trim().slice(0, 40);
@@ -122,6 +122,17 @@ function giftSearchDirectory() {
   return profiles;
 }
 function doPost(event) {
+  beginMaryUsage();
+  let response;
+  try { response = executeMaryPost(event); }
+  finally {
+    // executeMaryPost releases all game locks before the shared library runs.
+    // A library failure must never replace a committed game response.
+    try { const usage = finishMaryUsage(); if (response && usage) response.usage = usage; } catch {}
+  }
+  return backendJson(response);
+}
+function executeMaryPost(event) {
   let lock, verifiedUser, observedAction;
   maryDiagnosticRoot=""; beginMaryStorage(); maryFetchCount=0; maryBudget=null;
   maryQuotaProbe=null;maryQuotaFetchSucceeded=false;maryQuotaFailed=false;
@@ -132,7 +143,7 @@ function doPost(event) {
     if (Object.keys(payload).some(key => !['idToken', 'command'].includes(key))) throw new GameError('invalid-argument', '請求格式錯誤。');
     checkMaryQuotaCircuit();
     const user = verifyPlayer(payload.idToken);
-    verifiedUser = user;
+    verifiedUser = user; trustedMaryUsage(user);
     const admin = ['moderate','adminGrant'].includes(payload.command?.action);
     if (admin && !isDeveloper(user)) throw new GameError('permission-denied', '僅開發者可以管理帳號。');
     const command = admin ? validateAdminCommand(payload.command) : validateCommand(payload.command);
@@ -161,7 +172,7 @@ function doPost(event) {
           }
           databaseRequest('/', 'patch', updates);
         }
-        return backendJson({ ok: true, data: planned.receipt });
+        return { ok: true, data: planned.receipt };
       }
       const target = command.args.targetUid;
       const [previous, current] = databaseReadMany(['/adminAudit/' + command.requestId, '/players/' + target]);
@@ -175,7 +186,7 @@ function doPost(event) {
           ['adminAudit/' + command.requestId]: planned.receipt,
         });
       }
-      return backendJson({ ok: true, data: planned.receipt });
+      return { ok: true, data: planned.receipt };
     }
     const paths = ['/serviceStatus', '/players/' + user.uid];
     if (command.action === 'gift') paths.push('/giftTransfers/' + user.uid + '/' + command.requestId,
@@ -190,7 +201,7 @@ function doPost(event) {
       readAccount(current);
       // Only public directory search remains; it must not stall score writes.
 
-      return backendJson({ ok: true, data: searchGiftPlayers(giftSearchDirectory(), command.args.query, command.args.offset, user.uid) });
+      return { ok: true, data: searchGiftPlayers(giftSearchDirectory(), command.args.query, command.args.offset, user.uid) };
     }
     if (command.action === 'gift') {
       const { recipientUid } = command.args;
@@ -211,9 +222,9 @@ function doPost(event) {
         databaseRequest('/', 'patch', updates);
       }
       const record = gift.sender, receipt = record.engine.receipts?.[command.requestId];
-      return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision, readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
+      return { ok: true, data: { state: readAccount(record), revision: record.revision, readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
         result: gift.result, duplicate: gift.duplicate, receiptRevision: gift.receiptRevision,
-        onlyIncomingGifts: onlyGiftRevisions(record, gift.receiptRevision, receipt?.giftRevision) } });
+        onlyIncomingGifts: onlyGiftRevisions(record, gift.receiptRevision, receipt?.giftRevision) } };
     }
     const applied = applyCommand(current, command, user, {
       now: Date.now(), draw: max=>serverRandom(max), roundId: Utilities.getUuid(),
@@ -232,10 +243,10 @@ function doPost(event) {
       updates['auditEvents/' + user.uid + '/' + command.requestId] = record.engine.lastEvent;
       databaseRequest('/', 'patch', updates);
     }
-    return backendJson({ ok: true, data: { state: readAccount(record), revision: record.revision,
+    return { ok: true, data: { state: readAccount(record), revision: record.revision,
       readyInMs: Math.max(0, record.engine.lockedUntil - Date.now()),
       result: applied.result, duplicate: applied.duplicate, receiptRevision: applied.receiptRevision,
-      onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } });
+      onlyIncomingGifts: onlyGiftRevisions(record, applied.receiptRevision, record.engine.receipts[command.requestId].giftRevision) } };
   } catch (error) {
     // Only actual UrlFetch exceptions are classified by maryFetch wrappers.
     // Malformed client input cannot manufacture an owner-wide quota outage.
@@ -257,8 +268,8 @@ function doPost(event) {
         cache.put(key, JSON.stringify(counts), 3600);
       } catch { /* Observability must never turn a rejection into an accepted operation. */ }
     }
-    return backendJson({ ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。',
-      ...(known&&error.reason==='google-urlfetch-daily'?{reason:error.reason,scope:error.scope,retryAfterMs:error.retryAfterMs}:{}) } });
+    return { ok: false, error: { code: known ? error.code : 'internal', message: known ? error.message : '伺服器暫時無法回覆，請重試同一操作；不會重複領分。',
+      ...(known&&error.reason==='google-urlfetch-daily'?{reason:error.reason,scope:error.scope,retryAfterMs:error.retryAfterMs}:{}) } };
   } finally {
     maryBatchSnapshot=null;if(lock?.hasLock())lock.releaseLock();
     // Quota bookkeeping failures must never replace an already committed reply.

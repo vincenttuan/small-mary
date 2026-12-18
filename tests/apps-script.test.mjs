@@ -31,7 +31,7 @@ function fixture(email = 'tester@example.com', shared = {}) {
       io.fetches++;
       if (url.startsWith('https://identitytoolkit.googleapis.com/')) {
         if (JSON.parse(options.payload).idToken !== token) return response(400, {});
-        return response(200, { users: [{ localId: uid, emailVerified: true, email, displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com' }] }] });
+        return response(200, { users: [{ localId: uid, emailVerified: true, email, displayName: '測試玩家', providerUserInfo: [{ providerId: 'google.com', rawId: shared.subject }] }] });
       }
       assert.equal(options.headers.Authorization, 'Bearer test-owner-token');
       const path = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean);
@@ -86,6 +86,7 @@ function fixture(email = 'tester@example.com', shared = {}) {
       return requests.map(({url, ...options}) => this.fetch(url, options));
     } },
   });
+  if(shared.usage)context.ArcadeUsage={recordUsage:input=>{assert.equal(held,false,'usage report must not hold game lock');return shared.usage(input);}};
   vm.runInContext(source, context);
   return { store, properties, cached, token, context, io, afterPropertyRead(fn){afterPropertyRead=fn;}, beforeWrite(fn) { beforeWrite=fn; }, deferWrite(path) { deferredPath=path; }, flushDeferred() { return deferredWrites.shift()(); }, failRead(path) { failedRead = path; },
     advance(ms) { now += ms; }, loseReply() { failAfterWrite = true; },
@@ -500,4 +501,48 @@ test('an obsolete positive cache after recovery is removed once, avoiding repeat
   const f=fixture();f.cached.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({state:{until:99999},expires:9999999}));
   f.context.checkMaryQuotaCircuit();assert.equal(f.io.lockAttempts,1);assert.equal(f.cached.has('MARY_URLFETCH_CIRCUIT_V1'),false);
   f.context.checkMaryQuotaCircuit();assert.equal(f.io.lockAttempts,1);assert.equal(f.io.fetches,0);
+});
+
+const usageReply=(count=1000)=>({schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count,isLowerBound:count===1000,warning:count===1000,asOf:100000,nextExpiryAt:86500000,warningClearsAt:count===1000?86500000:null});
+test('verified Google subject reports exact dispatched attempts once, including auth, without extra fetches',()=>{
+  const reports=[];const f=fixture(undefined,{subject:'google-synthetic',usage:input=>{reports.push(JSON.parse(JSON.stringify(input)));return {...usageReply(),googleSubject:'must-not-leak',token:'must-not-leak'};}});
+  const result=f.post(command('open'));assert.equal(result.ok,true);assert.equal(result.usage.warning,true);assert.equal(f.io.fetches,4);assert.equal(reports.length,1);
+  assert.equal(reports[0].googleSubject,'google-synthetic');assert.equal(reports[0].gameId,'small-mary');assert.deepEqual(reports[0].events,[{at:100000,count:4}]);
+  assert.equal(JSON.stringify(result).includes('must-not-leak'),false);assert.equal(JSON.stringify(f.store).includes('google-synthetic'),false);
+  f.advance(500);assert.equal(f.post(command('open')).ok,true);assert.equal(reports.length,2);assert.deepEqual(reports[1].events,[{at:100500,count:2}]);assert.equal(f.io.fetches,6);
+});
+test('library unavailable, throws, or returns malformed data cannot replace committed game success',()=>{
+  for(const usage of [undefined,()=>{throw Error('library locked');},()=>({status:'ok',count:0})]){
+    const f=fixture(undefined,{subject:'google-synthetic',usage});const reply=f.post(command('open'));
+    assert.equal(reply.ok,true);assert.deepEqual(reply.usage,{schemaVersion:1,status:'unavailable'});assert.equal(reply.data.state.credits,500);assert.equal(f.io.fetches,4);
+  }
+});
+test('missing Google rawId still permits gameplay but never reports another identity',()=>{
+  let reports=0;const f=fixture(undefined,{usage:()=>reports++});const result=f.post(command('open'));
+  assert.equal(result.ok,true);assert.equal(result.usage.status,'unavailable');assert.equal(reports,0);
+  assert.equal(f.post(command('open'),'invalid').usage,undefined);assert.equal(reports,0);
+});
+test('failed authenticated fetch and original-ID retry each report their actual attempts',()=>{
+  const reports=[],f=fixture(undefined,{subject:'google-synthetic',usage:input=>{reports.push(JSON.parse(JSON.stringify(input)));return usageReply(5);}});
+  f.post(command('open'));f.advance(2000);f.loseReply();
+  const c=command('bet',0,{index:0});const failed=f.post(c);assert.equal(failed.ok,false);assert.equal(failed.usage.count,5);assert.equal(reports[1].events[0].count,3);assert.equal(f.store.players.tester.game.credits,495);
+  f.advance(2000);assert.equal(f.post(c).ok,true);assert.equal(reports[2].events[0].count,2);assert.equal(f.store.players.tester.game.credits,495);
+});
+test('error-path monitoring fetch is counted, invalid auth and cooldown remain unattributed',()=>{
+  const reports=[],f=fixture(undefined,{subject:'google-synthetic',usage:input=>{reports.push(JSON.parse(JSON.stringify(input)));return usageReply(4);}});
+  const reply=f.post({action:'unknown',args:{},requestId:'invalid-request'});assert.equal(reply.ok,false);assert.equal(reports[0].events[0].count,f.io.fetches);assert.equal(f.io.fetches,2);
+  const calls=f.io.fetches,claims=JSON.parse(Buffer.from(f.token.split('.')[1],'base64url'));
+  const forged='header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.forged';
+  f.post(command('open'),forged);assert.equal(f.io.fetches,calls+1);assert.equal(reports.length,1);
+  f.properties.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({until:400000}));f.post(command('open'));assert.equal(reports.length,1);assert.equal(f.io.fetches,calls+1);
+  f.context.doGet();assert.equal(reports.length,1);
+});
+test('wrapper records failed fetchAll dispatch length and timestamp without counting a reserved budget',()=>{
+  const f=fixture();f.context.beginMaryUsage();f.context.trustedMaryUsage({googleSubject:'synthetic'});const reports=[];
+  f.context.ArcadeUsage={recordUsage:input=>{reports.push(JSON.parse(JSON.stringify(input)));return usageReply(3);}};
+  f.context.UrlFetchApp.fetchAll=()=>{throw Error('partial network failure');};
+  assert.throws(()=>f.context.maryFetchAll([{url:'a'},{url:'b'},{url:'c'}]));f.advance(7);
+  f.context.UrlFetchApp.fetch=()=>{throw Error('failed attempt');};assert.throws(()=>f.context.maryFetch('a',{}));
+  f.context.finishMaryUsage();assert.deepEqual(reports[0].events,[{at:100000,count:3},{at:100007,count:1}]);
+  f.context.finishMaryUsage();assert.equal(reports.length,1);
 });

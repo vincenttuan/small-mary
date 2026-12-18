@@ -11,6 +11,7 @@ function isMaryDailyUrlFetchError(error) {
     (/單日|too many times for one day|daily quota/i.test(message)||/Service invoked too many times:\s*urlfetch[.。]?\s*$/i.test(message));
 }
 function maryFetch(url,options) {
+  recordMaryUsageAttempt(1);
   try {const response=UrlFetchApp.fetch(url,options);maryQuotaFetchSucceeded=true;return response;}
   catch(error){
     if(!isMaryDailyUrlFetchError(error))throw error;
@@ -19,6 +20,7 @@ function maryFetch(url,options) {
   }
 }
 function maryFetchAll(requests) {
+  recordMaryUsageAttempt(requests.length);
   try {const responses=UrlFetchApp.fetchAll(requests);maryQuotaFetchSucceeded=true;return responses;}
   catch(error){
     if(!isMaryDailyUrlFetchError(error))throw error;
