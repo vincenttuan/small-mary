@@ -5,7 +5,7 @@
     <section id="daily-panel" class="daily-panel" aria-label="每日打卡"><button id="daily-checkin" type="button" aria-describedby="daily-hint" disabled>✓ 今日已領取</button><span id="daily-hint" hidden>每天領一次，台灣時間 00:00 換日</span></section>
     <button id="logout" type="button">登出</button>
   </div>
-<div id="usage-notice"></div><img src="../assets/images/Background05.jpg" alt="機台背景預覽" style="width:100%;display:block"><p><button id="warning">達到1000次</button> <button id="clear">低於門檻</button> <button id="unavailable">統計無法更新</button> <button id="switch">切換帳號</button></p></main><script type="module">
+<img src="../assets/images/Background05.jpg" alt="機台背景預覽" style="width:100%;display:block"><p><button id="warning">達到1000次</button> <button id="clear">低於門檻</button> <button id="unavailable">統計無法更新</button> <button id="switch">切換帳號</button></p><div id="usage-notice"></div><footer>合成介面預覽，沒有玩家資料</footer></main><script type="module">
 import {createUsageNotice} from '../js/arcade-usage.js';
 let key='synthetic-preview-one';const notice=createUsageNotice({container:document.getElementById('usage-notice'),gameId:'small-mary',getAccountKey:()=>key,storage:null});
 const sample=warning=>{const now=Date.now();return {schemaVersion:1,status:'ok',windowMs:86400000,limit:1000,count:warning?1000:999,isLowerBound:warning,warning,asOf:now,nextExpiryAt:now+3600000,warningClearsAt:warning?now+3600000:null};};

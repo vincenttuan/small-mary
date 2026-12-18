@@ -1,9 +1,9 @@
-import { connectAccount } from './account.js?v=27b393ee990d2438';
-import { createAnnouncement } from './announcement.js?v=27b393ee990d2438';
-import { setupLeaderboard } from './leaderboard-ui.js?v=27b393ee990d2438';
-import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=27b393ee990d2438';
-import { createLoginPrompt } from './login-prompt.js?v=27b393ee990d2438';
-import { createUsageNotice } from './arcade-usage.js?v=27b393ee990d2438';
+import { connectAccount } from './account.js?v=148772ab0002cced';
+import { createAnnouncement } from './announcement.js?v=148772ab0002cced';
+import { setupLeaderboard } from './leaderboard-ui.js?v=148772ab0002cced';
+import { isLineBrowser, externalGameUrl, chromeGameUrl, openChromeFromLine } from './external-browser.js?v=148772ab0002cced';
+import { createLoginPrompt } from './login-prompt.js?v=148772ab0002cced';
+import { createUsageNotice } from './arcade-usage.js?v=148772ab0002cced';
 const $ = id => document.getElementById(id);
 
 export async function bootAccountUI(callbacks) {

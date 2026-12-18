@@ -201,7 +201,7 @@ serviceStatus快取只作前置提示；原子提交規則直接讀當下維護�
 
 達1000次顯示至少1000次，僅提醒不封鎖、不修改餘額。由共用Library保留最新1000次的精確時間，按滾動24小時淘汰；本地到預估時間只顯示待更新，下次一般操作收到伺服器低於門檻才清除，不輪詢。Google配額暫緩與此個人提醒為不同機制。Library故障、缺provider rawId或統計無法確認，只回usage unavailable，不把已commit遊戲改為失敗。
 
-遊戲可先由Firebase權威回執完成動畫，原本HTTP仍在原總時限內等待usage；不延遲遊戲ack、不重POST。晚到回覆只通知相同登入session，登出或切帳號後忽略。共用UI在帳號列下方，監控頁也有開發者自己的用量提醒。
+遊戲可先由Firebase權威回執完成動畫，原本HTTP仍在原總時限內等待usage；不延遲遊戲ack、不重POST。晚到回覆只通知相同登入session，登出或切帳號後忽略。共用UI在機台／遊戲操作區下方、頁腳前，監控頁也有開發者自己的用量提醒。
 
 已固定owner-only Library版本1（developmentMode:false），manifest只增加Library依賴，既有scope完全保留，無trigger。2026-12-18 17:53:05（台北）唯一一次 `verifyUsageLibraryRuntime` 雲端合成驗收回傳count600、warning:false、0 UrlFetch、playerDataModified:false；另外兩款接續300與100後，確認共用累計900／1000及達門檻提醒。17:57更新同一正式入口至後端13，單次健康GET核對usageVersion:1及atomic-rules-v2。無維護、無調整flags/rules/玩家牌局。307項本地測試及語法／版本檢查通過；`tests/usage-preview.html` 是無Firebase、無登入的合成手機介面驗收頁。
 
