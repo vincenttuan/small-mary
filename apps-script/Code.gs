@@ -1188,7 +1188,7 @@ function executeMaryPost(event) {
     try {finishMaryQuotaProbe();} catch {}
   }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2' }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2', usageVersion: 1 }); }
 
 // server/reopening-admin.js
 // Editor-only administrator operations. doPost's allowlist exposes none of these.

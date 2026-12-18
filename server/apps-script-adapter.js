@@ -277,4 +277,4 @@ function executeMaryPost(event) {
     try {finishMaryQuotaProbe();} catch {}
   }
 }
-function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2' }); }
+function doGet() { return backendJson({ service: 'small-mary-secure-game', version: 3, storage: 'atomic-rules-v2', usageVersion: 1 }); }

@@ -535,7 +535,9 @@ test('error-path monitoring fetch is counted, invalid auth and cooldown remain u
   const forged='header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.forged';
   f.post(command('open'),forged);assert.equal(f.io.fetches,calls+1);assert.equal(reports.length,1);
   f.properties.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({until:400000}));f.post(command('open'));assert.equal(reports.length,1);assert.equal(f.io.fetches,calls+1);
-  f.context.doGet();assert.equal(reports.length,1);
+  const beforeGet=f.io.fetches;
+  assert.equal(JSON.parse(f.context.doGet().body).usageVersion,1);
+  assert.equal(f.io.fetches,beforeGet);assert.equal(reports.length,1);
 });
 test('wrapper records failed fetchAll dispatch length and timestamp without counting a reserved budget',()=>{
   const f=fixture();f.context.beginMaryUsage();f.context.trustedMaryUsage({googleSubject:'synthetic'});const reports=[];
