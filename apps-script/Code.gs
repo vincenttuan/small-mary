@@ -783,7 +783,9 @@ function finishMaryBudget() {
 // server/usage-advisory.js
 // Advisory accounting only. No network, balance mutation, retry, or auth cache.
 let maryUsageRequest = null;
+let maryAggregateRecorded = false;
 function beginMaryUsage() {
+  maryAggregateRecorded = false;
   maryUsageRequest = { verified: false, subject: null, events: [] };
 }
 function recordMaryUsageAttempt(count) {
@@ -807,6 +809,7 @@ function finishMaryUsage() {
     if (typeof ArcadeUsage === 'undefined') return unavailable;
     const result = ArcadeUsage.recordUsage({ gameId: 'small-mary', googleSubject: request.verified ? request.subject : null,
       events: request.events, quotaExhausted: maryQuotaFailed === true });
+    maryAggregateRecorded = result?.aggregateRecorded === true;
     if (!request.verified || !request.subject) return unavailable;
     if (result?.schemaVersion !== 1 || result.status !== 'ok' || result.windowMs !== 86400000 || result.limit !== 1000 ||
         !Number.isSafeInteger(result.count) || result.count < 0 || result.count > 1000 ||
@@ -1079,7 +1082,8 @@ function doPost(event) {
   }
   // Only the verified developer read-only branch can request aggregate data.
   // Include this execution's authentication attempt before reading the summary.
-  if (response?.ok && maryQuotaSummaryRequested) response.data = readMaryQuotaSummary();
+  if (response?.ok && maryQuotaSummaryRequested) response.data = maryAggregateRecorded ? readMaryQuotaSummary()
+    : { schemaVersion: 1, status: 'unavailable', actualRemaining: null };
   return backendJson(response);
 }
 function executeMaryPost(event) {

@@ -1,6 +1,8 @@
 // Advisory accounting only. No network, balance mutation, retry, or auth cache.
 let maryUsageRequest = null;
+let maryAggregateRecorded = false;
 function beginMaryUsage() {
+  maryAggregateRecorded = false;
   maryUsageRequest = { verified: false, subject: null, events: [] };
 }
 function recordMaryUsageAttempt(count) {
@@ -24,6 +26,7 @@ function finishMaryUsage() {
     if (typeof ArcadeUsage === 'undefined') return unavailable;
     const result = ArcadeUsage.recordUsage({ gameId: 'small-mary', googleSubject: request.verified ? request.subject : null,
       events: request.events, quotaExhausted: maryQuotaFailed === true });
+    maryAggregateRecorded = result?.aggregateRecorded === true;
     if (!request.verified || !request.subject) return unavailable;
     if (result?.schemaVersion !== 1 || result.status !== 'ok' || result.windowMs !== 86400000 || result.limit !== 1000 ||
         !Number.isSafeInteger(result.count) || result.count < 0 || result.count > 1000 ||

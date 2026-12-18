@@ -86,7 +86,7 @@ function fixture(email = 'tester@example.com', shared = {}) {
       return requests.map(({url, ...options}) => this.fetch(url, options));
     } },
   });
-  if(shared.usage||shared.summary)context.ArcadeUsage={recordUsage:input=>{assert.equal(held,false,'usage report must not hold game lock');return shared.usage?.(input);},getQuotaSummary:()=>shared.summary?.()};
+  if(shared.usage||shared.summary)context.ArcadeUsage={recordUsage:input=>{assert.equal(held,false,'usage report must not hold game lock');return shared.usage?shared.usage(input):{schemaVersion:1,status:'unavailable',aggregateRecorded:true};},getQuotaSummary:()=>shared.summary?.()};
   vm.runInContext(source, context);
   return { store, properties, cached, token, context, io, afterPropertyRead(fn){afterPropertyRead=fn;}, beforeWrite(fn) { beforeWrite=fn; }, deferWrite(path) { deferredPath=path; }, flushDeferred() { return deferredWrites.shift()(); }, failRead(path) { failedRead = path; },
     advance(ms) { now += ms; }, loseReply() { failAfterWrite = true; },
@@ -509,10 +509,11 @@ const quotaSummary=()=>({schemaVersion:1,status:'ok',asOf:100000,quotaLimit:2000
   games:['small-mary','golden-poker-5pk','golden-poker-7pk'].map((gameId,i)=>({gameId,status:'ok',recorded:[1200,300,100][i],trackingSince:1000,lastRecordedAt:99000,lastQuotaErrorAt:null}))});
 
 test('quotaStatus requires verified developer, uses one auth fetch and zero database IO; summary follows attempt report',()=>{
-  const order=[],f=fixture('vincenttuan@gmail.com',{subject:'developer-google',usage:input=>{order.push('report');assert.equal(input.events[0].count,1);return usageReply(1);},summary:()=>{order.push('summary');return {...quotaSummary(),privateKey:'not-exposed'};}});
+  const order=[],f=fixture('vincenttuan@gmail.com',{subject:'developer-google',usage:input=>{order.push('report');assert.equal(input.events[0].count,1);return {...usageReply(1),aggregateRecorded:true};},summary:()=>{order.push('summary');return {...quotaSummary(),privateKey:'not-exposed'};}});
   const before=JSON.stringify(f.store),reply=f.post({action:'quotaStatus'});
   assert.equal(reply.ok,true);assert.equal(reply.data.recordedTotal,1600);assert.equal(reply.data.actualRemaining,null);
   assert.equal(reply.data.privateKey,undefined);assert.deepEqual(order,['report','summary']);assert.equal(f.io.fetches,1);
+  assert.equal(reply.usage.aggregateRecorded,undefined);
   assert.equal(f.io.reads.length,0);assert.equal(f.io.patches.length,0);assert.equal(JSON.stringify(f.store),before);
   assert.equal(f.properties.has('DAILY_NETWORK_USAGE'),false);
   const result=f.post({action:'quotaStatus',args:{}});assert.equal(result.error.code,'invalid-argument');assert.equal(f.io.patches.length,0);assert.equal(order.filter(x=>x==='summary').length,1);
@@ -530,6 +531,16 @@ test('quotaStatus handles outage and summary failure without pretending zero or 
   const reply=f.post({action:'quotaStatus'});assert.equal(reply.ok,true);assert.deepEqual(reply.data,{schemaVersion:1,status:'unavailable',actualRemaining:null});
   f.properties.set('MARY_URLFETCH_CIRCUIT_V1',JSON.stringify({until:400000}));
   assert.equal(f.post({action:'quotaStatus'}).error.reason,'google-urlfetch-daily');assert.equal(summaries,1);assert.equal(f.io.fetches,1);assert.equal(f.io.patches.length,0);
+});
+test('aggregate reporting must succeed in this execution before fresh summary; private flag never leaks',()=>{
+  let summaries=0;
+  const f=fixture('vincenttuan@gmail.com',{subject:'developer',usage:()=>({...usageReply(1),aggregateRecorded:true}),summary:()=>{summaries++;return quotaSummary();}});
+  assert.equal(f.post({action:'quotaStatus'}).data.status,'ok');assert.equal(summaries,1);
+  f.context.ArcadeUsage.recordUsage=()=>({...usageReply(2),aggregateRecorded:false});
+  const r=f.post({action:'quotaStatus'});assert.equal(r.usage.status,'ok');assert.equal(r.usage.aggregateRecorded,undefined);assert.equal(r.data.status,'unavailable');assert.equal(summaries,1);
+  f.context.ArcadeUsage.recordUsage=()=>{throw Error('storage failure');};
+  assert.equal(f.post({action:'quotaStatus'}).data.status,'unavailable');assert.equal(summaries,1);
+  const game=f.post(command('open'));assert.equal(game.ok,true);assert.equal(game.data.state.credits,500);
 });
 test('only actual daily dispatch failure flags aggregate exhaustion; cooldown and malformed tokens do not report',()=>{
   for(const [message,expected] of [['Service invoked too many times: urlfetch.',true],['Service invoked too many times in a short time: urlfetch.',false],['network timeout',false]]){

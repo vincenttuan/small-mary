@@ -213,4 +213,4 @@ serviceStatus快取只作前置提示；原子提交規則直接讀當下維護�
 
 所有有實際外連的HTTP執行皆回報一次，包括匿名驗證失敗；個人1000次提醒只使用已驗證Google subject。只有實際typed daily UrlFetch錯誤才標記quotaExhausted，零外連暫緩不延長耗盡觀測。Library聚合不增加外連，Properties成本另計。Google實際剩餘永遠unknown；三款未都有至少24小時收集跨度時，不顯示估算剩餘。即使滿24小時，仍不含其他腳本與未回報活動，不能視為Google可用額度或推論重設時間。
 
-統計讀取在本次attempt回報後，回傳欄位經allowlist檢查。查詢故障保留舊snapshot並標示非即時；登出／換帳號清除私有畫面，晚回不跨session。沒有poll、頁籤切換查詢或自動重試。候選318項測試及語法／版本檢查通過；純合成 `tests/quota-monitor-preview.html` 無Firebase/後端連線。正式Library pin及雲端驗收等待統一窗口，尚未更新正式服務。
+統計讀取在本次attempt回報後，且必須取得Library的私有aggregateRecorded:true，回傳欄位經allowlist檢查，該旗標不傳給玩家。個人提醒成功但總量記帳失敗也不冒充最新統計。查詢故障保留舊snapshot並標示非即時；登出／換帳號清除私有畫面，晚回不跨session。沒有poll、頁籤切換查詢或自動重試。候選318項完整測試及語法／版本檢查通過，補強後57項相關回歸通過；純合成 `tests/quota-monitor-preview.html` 無Firebase/後端連線。正式Library pin及雲端驗收等待統一窗口，尚未更新正式服務。

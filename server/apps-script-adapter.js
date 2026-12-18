@@ -134,7 +134,8 @@ function doPost(event) {
   }
   // Only the verified developer read-only branch can request aggregate data.
   // Include this execution's authentication attempt before reading the summary.
-  if (response?.ok && maryQuotaSummaryRequested) response.data = readMaryQuotaSummary();
+  if (response?.ok && maryQuotaSummaryRequested) response.data = maryAggregateRecorded ? readMaryQuotaSummary()
+    : { schemaVersion: 1, status: 'unavailable', actualRemaining: null };
   return backendJson(response);
 }
 function executeMaryPost(event) {
