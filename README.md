@@ -203,4 +203,6 @@ serviceStatus快取只作前置提示；原子提交規則直接讀當下維護�
 
 遊戲可先由Firebase權威回執完成動畫，原本HTTP仍在原總時限內等待usage；不延遲遊戲ack、不重POST。晚到回覆只通知相同登入session，登出或切帳號後忽略。共用UI在帳號列下方，監控頁也有開發者自己的用量提醒。
 
-尚未設定正式Library ID/version，未新增manifest依賴、scope、trigger或發布；正式v1.7.4保持不變。平台硬終止可能無法上報，這是已記錄呼叫嘗試而非Google完整帳單，也不回補上線前歷史。共同契約來源為arcade-lobby/shared/USAGE-CONTRACT.md。
+候選已固定owner-only Library版本1（developmentMode:false），manifest只增加Library依賴，既有scope完全保留，無trigger。2026-12-18 17:53:05（台北）唯一一次 `verifyUsageLibraryRuntime` 雲端合成驗收回傳count600、warning:false、0 UrlFetch、playerDataModified:false；共用runId供另外兩款接續300與100驗證。只保存草稿，尚未切正式deployment，正式v1.7.4／後端12保持不變。307項本地測試及語法／版本檢查通過。手機視覺驗收尚待可連線的HTTPS隔離預覽；未以受限的data URL繞過瀏覽器政策。
+
+平台硬終止可能無法上報，這是已記錄呼叫嘗試而非Google完整帳單，也不回補上線前歷史。共同契約來源為arcade-lobby/shared/USAGE-CONTRACT.md。
