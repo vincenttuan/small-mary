@@ -1,5 +1,19 @@
 {
-  "version": 13,
+  "version": 14,
+  "quotaMonitor": {
+    "version": "1.7.6",
+    "backendVersion": 14,
+    "libraryVersion": 3,
+    "sourceCommit": "ffc8302",
+    "deployedAtTaipei": "2026-12-18T18:29:00+08:00",
+    "diagnosticAtTaipei": "2026-12-18T18:26:17+08:00",
+    "diagnosticCount": 600,
+    "crossGameCounts": [600, 900, 1000],
+    "diagnosticUrlFetchCalls": 0,
+    "playerDataModified": false,
+    "unitTestsPassed": 319,
+    "healthQuotaMonitorVersion": 2
+  },
   "usage": {
     "version": "1.7.5",
     "backendVersion": 13,
