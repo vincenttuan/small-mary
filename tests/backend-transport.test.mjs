@@ -71,6 +71,8 @@ test('a game budget or short throttle does not create an owner-wide browser cool
 test('usage observer failure never changes success, and authenticated errors may carry an advisory',async()=>{
   const usage={schemaVersion:1,status:'unavailable'},data={revision:8};
   assert.equal(await sendBackend({...base,onUsage:()=>{throw Error('view failed');},fetcher:async()=>({ok:true,json:async()=>({ok:true,data,usage})})}),data);
+  assert.equal(await sendBackend({...base,onUsage:async()=>{throw Error('async view failed');},fetcher:async()=>({ok:true,json:async()=>({ok:true,data,usage})})}),data);
+  await new Promise(resolve=>setImmediate(resolve));
   const observations=[];await assert.rejects(sendBackend({...base,onUsage:value=>observations.push(value),fetcher:async()=>({ok:true,json:async()=>({ok:false,error:{code:'failed-precondition'},usage})})}),{code:'failed-precondition'});assert.deepEqual(observations,[usage]);
 });
 test('usage response after original total deadline is ignored without an extra fetch',async()=>{

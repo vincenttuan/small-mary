@@ -1,12 +1,12 @@
-import { sendBackend } from './backend-transport.js?v=715a227c991c9bec';
-import { createUsageNotice } from './arcade-usage.js?v=715a227c991c9bec';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=715a227c991c9bec';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=715a227c991c9bec';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=715a227c991c9bec';
-import { isDeveloper } from './account-state.js?v=715a227c991c9bec';
-import { googleAvatar } from './leaderboard.js?v=715a227c991c9bec';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=715a227c991c9bec';
-import { registerUpdateGuard } from './app-update.js?v=715a227c991c9bec';
+import { sendBackend } from './backend-transport.js?v=27b393ee990d2438';
+import { createUsageNotice } from './arcade-usage.js?v=27b393ee990d2438';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=27b393ee990d2438';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=27b393ee990d2438';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=27b393ee990d2438';
+import { isDeveloper } from './account-state.js?v=27b393ee990d2438';
+import { googleAvatar } from './leaderboard.js?v=27b393ee990d2438';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=27b393ee990d2438';
+import { registerUpdateGuard } from './app-update.js?v=27b393ee990d2438';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 

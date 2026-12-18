@@ -1,6 +1,6 @@
 // Editor-only, synthetic Library integration. Set the coordinated run ID once.
 // Never invoked by doPost, never counted as player activity, never retried.
-const MARY_USAGE_DIAGNOSTIC_RUN_ID = '';
+const MARY_USAGE_DIAGNOSTIC_RUN_ID = 'usage-integration-20261218-1750-v1';
 function verifyUsageLibraryRuntime() {
   const runId = MARY_USAGE_DIAGNOSTIC_RUN_ID;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(runId)) throw new Error('Set the coordinated diagnostic run ID first');
