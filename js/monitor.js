@@ -1,13 +1,13 @@
-import { sendBackend } from './backend-transport.js?v=16ffa8c03d5dcbdd';
-import { mountQuotaMonitor } from './quota-monitor.js?v=16ffa8c03d5dcbdd';
-import { createUsageNotice } from './arcade-usage.js?v=16ffa8c03d5dcbdd';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=16ffa8c03d5dcbdd';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=16ffa8c03d5dcbdd';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=16ffa8c03d5dcbdd';
-import { isDeveloper } from './account-state.js?v=16ffa8c03d5dcbdd';
-import { googleAvatar } from './leaderboard.js?v=16ffa8c03d5dcbdd';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=16ffa8c03d5dcbdd';
-import { registerUpdateGuard } from './app-update.js?v=16ffa8c03d5dcbdd';
+import { sendBackend } from './backend-transport.js?v=56af16b7a9c0e8e3';
+import { mountQuotaMonitor } from './quota-monitor.js?v=56af16b7a9c0e8e3';
+import { createUsageNotice } from './arcade-usage.js?v=56af16b7a9c0e8e3';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=56af16b7a9c0e8e3';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=56af16b7a9c0e8e3';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=56af16b7a9c0e8e3';
+import { isDeveloper } from './account-state.js?v=56af16b7a9c0e8e3';
+import { googleAvatar } from './leaderboard.js?v=56af16b7a9c0e8e3';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=56af16b7a9c0e8e3';
+import { registerUpdateGuard } from './app-update.js?v=56af16b7a9c0e8e3';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 

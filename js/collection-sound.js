@@ -1,9 +1,9 @@
-// Same original synthesized tones and default level as golden-poker-5pk.
-export function createCollectionSound(getContext) {
+// Match 7PK's display-step cadence. AudioContext time only schedules the notes.
+export function createCollectionSound(getContext, now = () => performance.now()) {
   const voices = new Set();
-  let lastCount = -Infinity;
+  let lastCount = 0;
   function stop() {
-    lastCount = -Infinity;
+    lastCount = 0;
     for (const voice of voices) {
       try { voice.osc.stop(); } catch { /* Already ended. */ }
       voice.osc.disconnect(); voice.gain.disconnect();
@@ -26,8 +26,9 @@ export function createCollectionSound(getContext) {
     if (!ctx || ctx.state !== 'running') return;
     try {
       if (name === 'button') { stop(); tone(ctx, 440, 0, .055, .08); }
-      if (name === 'count' && ctx.currentTime - lastCount >= .045) {
-        lastCount = ctx.currentTime; tone(ctx, 1568, 0, .035, .045);
+      if (name === 'count' && now() - lastCount > 60) {
+        tone(ctx, 1568, 0, .035, .045);
+        lastCount = now();
       }
       if (name === 'collect') [784, 1047, 1319, 1568].forEach((f, i) => tone(ctx, f, i * .06, .12, .08));
     } catch { stop(); /* Audio failure must not interrupt score confirmation. */ }

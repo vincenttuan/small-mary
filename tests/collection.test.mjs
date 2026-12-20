@@ -17,7 +17,7 @@ function frames() {
   };
 }
 
-test('small collection uses the 5PK minimum duration and individual final points', async () => {
+test('small collection uses the 7PK minimum duration and individual final points', async () => {
   const clock = frames(), values = [];
   const done = animateCollection({ amount: 3, credits: 960,
     onStep: value => values.push(value), ...clock });
@@ -39,7 +39,7 @@ test('award size selects one through five speeds with bounded duration', () => {
   }
 });
 
-test('a delayed frame finishes within the 5PK deadline instead of prolonging collection', async () => {
+test('a delayed frame finishes within the 7PK deadline instead of prolonging collection', async () => {
   const clock = frames(), values = [];
   const done = animateCollection({ amount: 10000, credits: 100, onStep: v => values.push(v), ...clock });
   clock.tick(0); clock.tick(9000); await done;

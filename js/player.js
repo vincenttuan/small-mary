@@ -1,16 +1,16 @@
 import { SYMBOLS, BOARD, initialState, totalBet, totalStake, BET_COST, unpaidBet, slotMultiplier,
-  guessMultiplier } from './core.js?v=16ffa8c03d5dcbdd';
-import { playRunTimeline, liveWheel } from './run-timing.js?v=16ffa8c03d5dcbdd';
-import { bootAccountUI } from './account-ui.js?v=16ffa8c03d5dcbdd';
-import { createRewardNotice } from './reward-notice.js?v=16ffa8c03d5dcbdd';
-import { createGiftUI } from './gift-ui.js?v=16ffa8c03d5dcbdd';
-import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=16ffa8c03d5dcbdd';
-import { previewSelection, sameBetBalance } from './bet-selection.js?v=16ffa8c03d5dcbdd';
-import { withImmediateFeedback } from './action-feedback.js?v=16ffa8c03d5dcbdd';
-import { animateCollection, collectionTiming } from './collection.js?v=16ffa8c03d5dcbdd';
-import { createMusicPlayer, roundMusic } from './music.js?v=16ffa8c03d5dcbdd';
-import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=16ffa8c03d5dcbdd';
-import { setupPrediction, bestSelection } from './prediction.js?v=16ffa8c03d5dcbdd';
+  guessMultiplier } from './core.js?v=56af16b7a9c0e8e3';
+import { playRunTimeline, liveWheel } from './run-timing.js?v=56af16b7a9c0e8e3';
+import { bootAccountUI } from './account-ui.js?v=56af16b7a9c0e8e3';
+import { createRewardNotice } from './reward-notice.js?v=56af16b7a9c0e8e3';
+import { createGiftUI } from './gift-ui.js?v=56af16b7a9c0e8e3';
+import { taipeiDay, hasCheckedIn } from './daily-check-in.js?v=56af16b7a9c0e8e3';
+import { previewSelection, sameBetBalance } from './bet-selection.js?v=56af16b7a9c0e8e3';
+import { withImmediateFeedback } from './action-feedback.js?v=56af16b7a9c0e8e3';
+import { animateCollection, collectionTiming } from './collection.js?v=56af16b7a9c0e8e3';
+import { createMusicPlayer, roundMusic } from './music.js?v=56af16b7a9c0e8e3';
+import { registerUpdateGuard, flushAppUpdate } from './app-update.js?v=56af16b7a9c0e8e3';
+import { setupPrediction, bestSelection } from './prediction.js?v=56af16b7a9c0e8e3';
 
 const $ = id => document.getElementById(id);
 const format = n => n.toLocaleString('en-US');
@@ -84,7 +84,7 @@ const audio = new Map();
 function getSound(name) {
   let sound = audio.get(name);
   if (!sound) {
-    sound = new Audio(`./assets/sounds/${name}.mp3?v=16ffa8c03d5dcbdd`);
+    sound = new Audio(`./assets/sounds/${name}.mp3?v=56af16b7a9c0e8e3`);
     sound.preload = 'auto';
     sound.hidden = true;
     sound.dataset.sound = name;
@@ -188,7 +188,7 @@ const betCards = SYMBOLS.map((symbol, i) => {
   }, betNotes[i]));
   $('bet-grid').append(el);
   const payout = document.createElement('div');
-  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=16ffa8c03d5dcbdd" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
+  payout.innerHTML = `<img src="./assets/images/${symbol.file}.png?v=56af16b7a9c0e8e3" alt="">${symbol.name}<strong>大 ${symbol.multiplier} 分</strong><strong>小 ${symbol.smallMultiplier} 分</strong>`;
   $('rules-payouts').append(payout);
   return el;
 });
@@ -429,21 +429,23 @@ $('spin').addEventListener('click', async () => {
             return animateCollection({ amount: previewAmount, credits: previewCredits,
               signal: collectionController.signal,
               onStep: values => {
-                const previous = collectionPreview.bonus;
                 collectionPreview = values;
                 digits($('bonus'), values.bonus, 6, '本次獎分 ');
                 digits($('credits'), values.credits, 7, '目前積分 ');
-                if (values.bonus < previous && state.sound && !document.hidden) music.playCollectionSound('count');
+                // 7PK also sounds the initial meter reading before the first decrement.
+                if (state.sound && !document.hidden) music.playCollectionSound('count');
                 if (!values.bonus) syncWinReminder();
               } });
           },
           onWaiting: () => message('收分動畫完成，正在確認入帳…'),
         }));
         highlight(activeIndex);
+      } catch (error) {
+        music.stopCollectionSounds();
+        throw error;
       } finally {
         collectionPreview = null;
         collectionController = null;
-        music.stopCollectionSounds();
         render();
       }
       showGuessNumber(0);

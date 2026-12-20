@@ -109,7 +109,7 @@ test('muted guess Run keeps its audio clock and stops a pending download safely'
   resolve('Run'); await playback;
   assert.equal(slow.sources.length, 0);
 });
-test('Score silences the win loop so synchronized 5PK counting tones can play', async () => {
+test('Score silences the win loop so synchronized 7PK counting tones can play', async () => {
   const f = fixture(); f.unlock(); await flush();
   f.player.setTrack('Bingo2B'); await flush();
   f.player.setTrack(roundMusic({ sound: true, bonus: 0, collecting: true })); await flush();
