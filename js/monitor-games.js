@@ -1,4 +1,4 @@
-import { monitorRows, rankMonitorPlayers, betLabel, resultLabel } from './monitor-model.js?v=236ef4e16e83b48a';
+import { monitorRows, rankMonitorPlayers, betLabel, resultLabel } from './monitor-model.js?v=0caebdd6066d0c2d';
 
 export const pokerRiskLabels = {
   'legacy-unverified': '舊版餘額來源未驗證，需人工查證',
