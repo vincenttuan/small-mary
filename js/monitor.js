@@ -1,13 +1,14 @@
-import { sendBackend } from './backend-transport.js?v=1498750d7544b30a';
-import { mountQuotaMonitor } from './quota-monitor.js?v=1498750d7544b30a';
-import { createUsageNotice } from './arcade-usage.js?v=1498750d7544b30a';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=1498750d7544b30a';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=1498750d7544b30a';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=1498750d7544b30a';
-import { isDeveloper } from './account-state.js?v=1498750d7544b30a';
-import { googleAvatar } from './leaderboard.js?v=1498750d7544b30a';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=1498750d7544b30a';
-import { registerUpdateGuard } from './app-update.js?v=1498750d7544b30a';
+import { mountPokerRates } from './poker-rates.js?v=2a3b45974080f586';
+import { sendBackend } from './backend-transport.js?v=2a3b45974080f586';
+import { mountQuotaMonitor } from './quota-monitor.js?v=2a3b45974080f586';
+import { createUsageNotice } from './arcade-usage.js?v=2a3b45974080f586';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=2a3b45974080f586';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=2a3b45974080f586';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=2a3b45974080f586';
+import { isDeveloper } from './account-state.js?v=2a3b45974080f586';
+import { googleAvatar } from './leaderboard.js?v=2a3b45974080f586';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=2a3b45974080f586';
+import { registerUpdateGuard } from './app-update.js?v=2a3b45974080f586';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 
@@ -17,7 +18,6 @@ function el(tag, text, className) { const node = document.createElement(tag); if
 function button(text, action) { const b=el('button',text); b.type='button'; b.addEventListener('click',action); return b; }
 let busy=false, loginBusy=false;
 let rowsByUid=new Map(), rowNodes=new Map(), ranks=null, feedDirty=true;
-registerUpdateGuard(()=>!busy&&!loginBusy&&!document.querySelector('dialog[open]'));
 const sdk='https://www.gstatic.com/firebasejs/13.5.0/';
 const [appSdk, authSdk, dbSdk]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(f=>import(sdk+f)));
 const arcade=await createArcadeAuth({appSdk,authSdk,gameId:'small-mary',migrateLegacyDefault:false});
@@ -28,6 +28,15 @@ const betLabel=(value,total)=>gameBetLabel(activeGame,value,total);
 const resultLabel=event=>gameResultLabel(activeGame,event);
 let user=null, generation=0, watches=[], players=Object.create(null), presence=Object.create(null), alerts=Object.create(null), rows=[], status=null, connected=false, offset=0, page=0;
 let usageNotice={observe(){},refresh(){}};
+const pokerRates=mountPokerRates({root:$('poker-rates'),dialog:$('poker-rate-dialog'),getSession:()=>{
+  if(activeGame!=='golden-poker-7pk'||!isDeveloper(user))return null;
+  const state=monitor?.states.get(activeGame);
+  const endpoint=status?.apiUrl;
+  return {game:activeGame,user,generation,endpoint,config:status?.dealRates,
+    ready:!!(state?.ready&&state.user===user&&connected&&!loginBusy&&!busy&&/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint||''))};
+},request:(s,command,isCurrent)=>sendBackend({endpoint:s.endpoint,command,getToken:()=>s.user.getIdToken(),isCurrent,
+  onUsage:usage=>usageNotice.observe(usage),timeoutMs:30000})});
+registerUpdateGuard(()=>!pokerRates.busy&&!busy&&!loginBusy&&!document.querySelector('dialog[open]'));
 const quotaPanel=mountQuotaMonitor({container:$('quota-panel'),button:$('quota-refresh'),getSession:()=>{
   const s=monitor?.states.get('small-mary');
   if(!s||!isDeveloper(s.user))return null;
@@ -201,6 +210,7 @@ $('moderation-form').onsubmit=event=>{event.preventDefault();submitAdmin('modera
 $('grant-form').onsubmit=event=>{event.preventDefault();submitAdmin('grant',()=>({action:'adminGrant',requestId:crypto.randomUUID(),args:{recipientUids:grantTargets.map(p=>p.uid),amount:Number($('grant-amount').value),reason:$('grant-reason').value.trim()}}));};
 for(const name of ['search','filter'])$(name).addEventListener(name==='search'?'input':'change',()=>{page=0;scheduleRender();});$('previous').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 function resetView() {
+  pokerRates.reset();
   generation++; historyStop?.(); historyStop=null; historyGeneration++; activeEpoch=-1;
   user=null; status=null; connected=false; rows=[]; players=Object.create(null); presence=Object.create(null); alerts=Object.create(null);
   try{usageNotice.refresh();}catch{}
@@ -246,7 +256,8 @@ function useSnapshot(state,reason) {
   }
   $('dashboard').hidden=!user;
   $('active-game-title').textContent=title()+' · 玩家動態';
-  $('scope-note').textContent=activeGame==='small-mary'?'僅管理小瑪莉帳號與積分，操作不影響其他遊戲。':'監看模式：僅顯示此遊戲已提交的資料；不提供停權、發分或轉分。';
+  pokerRates.sync();
+  $('scope-note').textContent=activeGame==='golden-poker-7pk'?'可調整 7PK 公開的高手模式機率，不提供個別玩家發分、停權或轉分。':activeGame==='small-mary'?'僅管理小瑪莉帳號與積分，操作不影響其他遊戲。':'監看模式：僅顯示此遊戲已提交的資料；不提供停權、發分或轉分。';
   $('grant-controls').hidden=!caps().grants;
   $('history-gifts').hidden=!caps().transfers;
   $('more-history').hidden=activeGame!=='small-mary';
@@ -267,7 +278,7 @@ function connectMonitors(){
   quotaPanel.sync();
 }
 for(const card of document.querySelectorAll('[data-monitor-game]'))card.onclick=()=>{
-  if(busy||loginBusy||pendingCommand||card.dataset.monitorGame===activeGame)return;
+  if(pokerRates.busy||busy||loginBusy||pendingCommand||card.dataset.monitorGame===activeGame)return;
   activeGame=card.dataset.monitorGame;resetView();$('search').value='';$('filter').value='all';historyMode='auditEvents';
   useSnapshot(monitor.states.get(activeGame),'selected');
   render();
@@ -278,7 +289,7 @@ $('login').onclick=async()=>{
   catch(error){notice(error.message||'登入未完成，請重試。',true);}
   finally{loginBusy=false;$('login').disabled=false;renderGames();}
 };
-$('logout').onclick=async()=>{if(busy||loginBusy)return;loginBusy=true;try{await arcade.signOutAll();}catch(error){notice(error.message,true);}finally{loginBusy=false;renderGames();}};
-$('reconnect').onclick=()=>{if(!busy&&!loginBusy&&!pendingCommand)connectMonitors();};
+$('logout').onclick=async()=>{if(pokerRates.busy||busy||loginBusy)return;loginBusy=true;try{await arcade.signOutAll();}catch(error){notice(error.message,true);}finally{loginBusy=false;renderGames();}};
+$('reconnect').onclick=()=>{if(!pokerRates.busy&&!busy&&!loginBusy&&!pendingCommand)connectMonitors();};
 connectMonitors();
 setInterval(()=>{if(user&&rows.some(p=>p.running&&p.lockedUntil<=Date.now()+offset))scheduleRender();},1000);

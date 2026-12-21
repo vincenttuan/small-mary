@@ -2,13 +2,13 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="app-build" content="1498750d7544b30a"><meta name="robots" content="noindex,nofollow">
-  <title>三遊戲監控中心 - v1.7.8</title>
-  <link rel="stylesheet" href="./css/monitor.css?v=1498750d7544b30a">
-<script type="module" src="./js/haptics.js?v=1498750d7544b30a"></script>
+  <meta name="app-build" content="2a3b45974080f586"><meta name="robots" content="noindex,nofollow">
+  <title>三遊戲監控中心 - v1.7.9</title>
+  <link rel="stylesheet" href="./css/monitor.css?v=2a3b45974080f586">
+<script type="module" src="./js/haptics.js?v=2a3b45974080f586"></script>
 </head>
 <body>
-<header><div><span class="eyebrow">ARCADE · DEVELOPER CONTROL ROOM</span><h1>三遊戲監控中心 <small>v1.7.8</small></h1></div><nav><a href="https://vincenttuan.github.io/arcade-lobby/">遊戲大廳</a><button id="reconnect">重新連線</button><button id="login">開發者 Google 登入</button><button id="logout" hidden>登出三款</button></nav></header>
+<header><div><span class="eyebrow">ARCADE · DEVELOPER CONTROL ROOM</span><h1>三遊戲監控中心 <small>v1.7.9</small></h1></div><nav><a href="https://vincenttuan.github.io/arcade-lobby/">遊戲大廳</a><button id="reconnect">重新連線</button><button id="login">開發者 Google 登入</button><button id="logout" hidden>登出三款</button></nav></header>
 <div id="update-notice" class="notice" hidden></div>
 <div id="message" class="notice" role="status" aria-live="polite">正在確認開發者權限…</div>
 <div id="usage-notice"></div>
@@ -25,6 +25,11 @@
 <main id="dashboard" hidden>
   <p id="scope-note" class="scope-note"></p>
   <div class="statusline"><span id="connection">連線中…</span><span id="updated">等待資料</span></div>
+  <section class="panel poker-rates" id="poker-rates" hidden>
+    <div><h2>7PK 高手模式 <small class="rate-version"></small></h2><p>強制未中獎率 · 傳統帶牌與隨機發牌共用</p><strong class="rate-table"></strong></div>
+    <div class="rate-actions"><button disabled>調整比例</button><button data-sync disabled>同步設定</button></div>
+    <p role="status" hidden></p>
+  </section>
   <section class="metrics" aria-label="監控摘要"><article><span>在線玩家</span><strong id="online-count">0</strong></article><article><span>遊戲進行中</span><strong id="playing-count">0</strong></article><article><span>待查提示</span><strong id="risk-count">0</strong></article><article><span>已暫停</span><strong id="suspended-count">0</strong></article></section>
   <section class="panel"><div class="panelhead"><div><h2 id="active-game-title">玩家動態</h2><p>在線優先 · 後端確認的分數與交易 · 名次限當前遊戲</p></div><span id="total"></span></div>
     <div class="filters"><label>搜尋玩家<input id="search" type="search" placeholder="名字或玩家 ID" maxlength="128"></label><label>顯示<select id="filter"><option value="all">全部玩家</option><option value="online">在線</option><option value="offline">離線</option><option value="risk">待查提示</option><option value="suspended">已暫停</option></select></label></div>
@@ -36,7 +41,21 @@
   <p class="footnote">在線／押注預覽是連線回報；分數與明細採後端紀錄。異常提示需人工查證，不會自動停權。</p>
 </main>
 <aside id="detail" hidden aria-label="玩家詳情"><div class="drawerhead"><h2 id="detail-title">玩家詳情</h2><button id="close-detail" aria-label="關閉玩家詳情">✕</button></div><div id="detail-content"></div><div class="history-controls"><button id="history-all">操作紀錄</button><button id="history-gifts">贈送／收到明細</button></div><p id="history-status" role="status"></p><ol id="history" class="feed"></ol><button id="more-history">載入較早紀錄</button></aside>
+<dialog id="poker-rate-dialog" aria-labelledby="rate-title">
+  <h2 id="rate-title">調整 7PK 高手模式</h2>
+  <p>只影響下一局，不改變現有積分或已發出的牌。兩種發牌方式共用以下比例，玩家發牌前即可看到。</p>
+  <div class="rate-inputs">
+    <label>高手 · 1,000 萬<span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-tier="1">%</span></label>
+    <label>大師 · 5,000 萬<span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-tier="2">%</span></label>
+    <label>賭王 · 2 億<span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-tier="3">%</span></label>
+    <label>賭神 · 20 億<span><input type="number" min="0" max="100" step="1" inputmode="numeric" data-tier="4">%</span></label>
+  </div>
+  <p>未滿 1,000 萬固定為 0%。各級間線性遞增，20 億以上沿用最後一級。未抽中仍可能自然落敗。</p>
+  <label>試算積分 <input type="number" id="rate-sample" inputmode="numeric" min="0" value="20000000"></label>
+  <p id="rate-preview" role="status"></p>
+  <div class="rate-actions"><button id="rate-cancel">取消</button><button id="rate-restore">填入預設值</button><button id="rate-save">預覽變更</button><button id="rate-confirm" hidden>確認套用</button></div>
+</dialog>
 <dialog id="moderation-dialog"><form id="moderation-form"><h2 id="moderation-title"></h2><p id="moderation-impact"></p><label>處理原因<textarea id="reason" required minlength="2" maxlength="200" rows="3" placeholder="請寫下可供後續核對的原因"></textarea></label><p id="moderation-status" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-moderation">取消</button><button id="confirm-moderation" type="submit">確認</button></div></form></dialog>
 <dialog id="grant-dialog"><form id="grant-form"><h2>後台發放分數</h2><p>以下名單已固定，送出後整批入帳；已暫停帳號不發放。</p><div id="grant-recipients" class="recipient-list"></div><label>每人發放<select id="grant-amount"></select></label><p id="grant-total"></p><label>發放原因<textarea id="grant-reason" required minlength="2" maxlength="200" rows="2" placeholder="例如：活動獎勵"></textarea></label><p id="grant-status" role="status"></p><div class="dialog-actions"><button type="button" id="cancel-grant">取消</button><button id="confirm-grant" type="submit">確認發放</button></div></form></dialog>
-<script type="module" src="./js/monitor-bootstrap.js?v=1498750d7544b30a"></script>
+<script type="module" src="./js/monitor-bootstrap.js?v=2a3b45974080f586"></script>
 </body></html>

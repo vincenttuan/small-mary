@@ -2,3 +2,21 @@
 .grantbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 22px 20px;font-size:13px}.grantbar span{color:var(--gold)}input.pick{width:18px;height:18px;margin:0;accent-color:var(--gold);flex-shrink:0}.recipient-list{max-height:150px;overflow:auto;background:#111925;padding:8px 12px;border-radius:8px;overflow-wrap:anywhere;font-size:12px}.recipient-list p{font-size:12px;margin:6px 0}#grant-total{color:var(--gold);font-weight:700}#grant-status{color:var(--gold)}
 .game-switch{max-width:1440px;margin:24px auto 0;padding:0 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.game-switch button{text-align:left;padding:20px;background:var(--panel);min-height:100px}.game-switch button[aria-pressed=true]{border-color:var(--gold);background:linear-gradient(130deg,#403726,#202b3c);box-shadow:inset 0 0 0 1px var(--gold)}.game-switch strong{display:block;font-size:19px}.game-state{display:block;color:var(--muted);font-size:13px;margin-top:10px;line-height:1.5}.scope-note{margin:0 0 18px;color:var(--gold);font-size:13px;line-height:1.7}header nav{flex-wrap:wrap}#reconnect{font-size:13px}@media(max-width:560px){.game-switch{padding:0 16px;gap:8px}.game-switch button{padding:12px 8px;min-height:106px}.game-switch strong{font-size:14px}.game-state{font-size:11px}header nav{justify-content:flex-start;gap:8px}header nav button{padding:10px;font-size:12px}}
 .quota-panel{max-width:1392px;margin:24px auto}.quota-content{padding:0 22px 20px;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.quota-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.quota-metrics article{background:#111925;padding:14px;border-radius:9px}.quota-metrics span{color:var(--muted)}.quota-metrics strong{display:block;font-size:19px;margin-top:6px}.quota-games{list-style:none;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.quota-games li{border:1px solid var(--line);border-radius:9px;padding:12px}.quota-games span,.quota-games small{display:block}.quota-games small{color:var(--muted)}@media(max-width:560px){.quota-panel{margin:16px}.quota-panel .panelhead{align-items:flex-start;flex-wrap:wrap}.quota-content{padding:0 14px 16px}.quota-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.quota-games{grid-template-columns:1fr}}
+
+.poker-rates{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px 22px;margin:14px 0}
+.poker-rates[hidden],.rate-actions button[hidden]{display:none!important}
+.poker-rates h2,.poker-rates p{margin:0 0 6px}
+.poker-rates small{color:var(--muted);font-size:12px}
+.rate-table,#rate-preview,.poker-rates [role=status]{color:var(--gold);font-variant-numeric:tabular-nums;line-height:1.7}
+.rate-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.rate-actions button{min-height:42px}
+.rate-actions button:first-child[data-sync],#rate-cancel{background:var(--panel)}
+#rate-confirm,#rate-save,.poker-rates .rate-actions button:first-child{background:var(--gold);color:#131a24;font-weight:700}
+#poker-rate-dialog{box-sizing:border-box;width:min(94vw,510px);padding:20px;max-height:90dvh;overflow:auto}
+#poker-rate-dialog p{line-height:1.55;font-size:14px}
+.rate-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#poker-rate-dialog label{display:grid;gap:6px;margin:0;min-width:0;font-size:14px}
+#poker-rate-dialog input{font-size:16px;max-width:100%;min-width:0;box-sizing:border-box}
+.rate-inputs span{display:flex;align-items:center;gap:6px}
+.rate-inputs input{width:100%}
+@media(max-width:480px){.poker-rates,#poker-rate-dialog{padding:14px}.rate-inputs{gap:9px}.rate-actions button{padding:8px 10px;font-size:13px}.rate-table{font-size:14px}}
