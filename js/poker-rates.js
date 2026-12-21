@@ -1,5 +1,10 @@
 // 只顯示已驗證的 7PK 開發者工作區。權限與數字仍由 7PK 伺服器獨立驗證。
+// 監控台以專案 ID 選擇連線，計分端指令使用遊戲代號。
 const game='golden-poker-7pk';
+export function rateCommand(revision,challenge){
+ const base={game:'7pk',requestId:crypto.randomUUID()};
+ return revision===undefined?{...base,action:'syncRates'}:{...base,action:'setRates',revision,challenge};
+}
 const points=[10000000,50000000,200000000,2000000000];
 const names=['1,000 萬','5,000 萬','2 億','20 億'];
 const defaults=[10,20,50,80];
@@ -75,7 +80,7 @@ export function mountPokerRates({root,dialog,getSession,request}){
   status('');find('cancel').disabled=false;find('confirm').disabled=false;
   setCurve(shown.challenge);dialog.showModal();
  };
- root.querySelector('[data-sync]').onclick=()=>submit({game,action:'syncRates',requestId:crypto.randomUUID()});
+ root.querySelector('[data-sync]').onclick=()=>submit(rateCommand());
  find('cancel').onclick=()=>dialog.close();
  dialog.addEventListener('cancel',e=>{if(operation)e.preventDefault();});
  dialog.addEventListener('input',change);
@@ -83,7 +88,7 @@ export function mountPokerRates({root,dialog,getSession,request}){
  find('save').onclick=()=>{
   const challenge=values();
   if(!validCurve(challenge)||!shown||operation||!current?.ready)return;
-  confirmed={game,action:'setRates',requestId:crypto.randomUUID(),revision:shown.revision,challenge};
+  confirmed=rateCommand(shown.revision,challenge);
   find('preview').textContent='確認套用至所有 7PK 新局？ '+challenge.join('% → ')+'%';
   find('save').hidden=true;find('confirm').hidden=false;
  };

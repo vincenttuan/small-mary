@@ -1,14 +1,14 @@
-import { mountPokerRates } from './poker-rates.js?v=2a3b45974080f586';
-import { sendBackend } from './backend-transport.js?v=2a3b45974080f586';
-import { mountQuotaMonitor } from './quota-monitor.js?v=2a3b45974080f586';
-import { createUsageNotice } from './arcade-usage.js?v=2a3b45974080f586';
-import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=2a3b45974080f586';
-import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=2a3b45974080f586';
-import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=2a3b45974080f586';
-import { isDeveloper } from './account-state.js?v=2a3b45974080f586';
-import { googleAvatar } from './leaderboard.js?v=2a3b45974080f586';
-import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=2a3b45974080f586';
-import { registerUpdateGuard } from './app-update.js?v=2a3b45974080f586';
+import { mountPokerRates } from './poker-rates.js?v=236ef4e16e83b48a';
+import { sendBackend } from './backend-transport.js?v=236ef4e16e83b48a';
+import { mountQuotaMonitor } from './quota-monitor.js?v=236ef4e16e83b48a';
+import { createUsageNotice } from './arcade-usage.js?v=236ef4e16e83b48a';
+import { createArcadeAuth, ARCADE_GAMES } from './arcade-auth.js?v=236ef4e16e83b48a';
+import { createMonitorConnections, monitorCapabilities, pendingAdminKey } from './monitor-connections.js?v=236ef4e16e83b48a';
+import { gameMonitorRows, gameBetLabel, gameResultLabel, pokerHistory } from './monitor-games.js?v=236ef4e16e83b48a';
+import { isDeveloper } from './account-state.js?v=236ef4e16e83b48a';
+import { googleAvatar } from './leaderboard.js?v=236ef4e16e83b48a';
+import { rankMonitorPlayers, actionNames } from './monitor-model.js?v=236ef4e16e83b48a';
+import { registerUpdateGuard } from './app-update.js?v=236ef4e16e83b48a';
 actionNames['admin-grant']='後台發放';
 Object.assign(actionNames,{init:'初始化存檔',load:'載入存檔',deal:'發牌押注',draw:'換牌結算',advance:'加注／繼續',double:'進入比大小',daily:'每日領取','poker-result':'本局結果'});
 
